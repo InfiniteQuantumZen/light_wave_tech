@@ -83,7 +83,7 @@ by the system; this also precalc filenames from /DATA/neural_json_batches
 used to select the assets. 
 
 4.) If you don't have used /NeuralTrainer to train your own model, you need to
-modify the code from the main file (32-bit_STEREO_EQ__light_wave_tech_v1.1.10.py or 
+modify the code from the main file (32-bit_STEREO_EQ__light_wave_tech_v1.1.11.py or 
 whatever the revision might be) to use random.shuffle instead, matching the amount 
 of videos you have in your dataset.
 
