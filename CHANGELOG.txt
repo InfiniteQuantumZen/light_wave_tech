@@ -20,8 +20,8 @@ ________________________________________________________________________________
   on pygame window for the song rating to work correctly; also minimizing the command prompt console window 
   to prevent accidental xbox controller presses interfering with the console window (windows 11 bug).
 
-- Modified SongRatingManager class to prevent data loss on the json file if something happens during 
-  loading/saving (and this happened...).
+- Modified SongRatingManager class in the same file as above to prevent data loss on the json file 
+  if something happens during loading/saving (and this did happened...).
 
 ∎ 2026-11-28:
 - Modified recently added 32-bit_STEREO_EQ__light_wave_tech_v1.1.11.py 
