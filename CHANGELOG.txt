@@ -21,7 +21,7 @@ ________________________________________________________________________________
   to prevent accidental xbox controller presses interfering with the console window (windows 11 bug).
 
 - Modified SongRatingManager class in the same file as above to prevent data loss on the json file 
-  if something happens during loading/saving (and this did happened...).
+  if something happens during loading/saving (and this did happen, thus preventive measures).
 
 ∎ 2026-11-28:
 - Modified recently added 32-bit_STEREO_EQ__light_wave_tech_v1.1.11.py 
