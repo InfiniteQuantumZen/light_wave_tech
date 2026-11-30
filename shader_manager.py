@@ -1326,13 +1326,14 @@ class TimelineEffectGenerator:
         analyzer = asset_usage_analyzer.AssetUsageAnalyzer("LOG_SHADERS.txt", exclude=asset_usage_analyzer.exclude_list)
         #stats = analyzer.get_statistics()
         #print("Statistics:", stats)
-        least_used = analyzer.get_least_used(method="median", inclusive=True)
-        print("Least used assets:", least_used)
+        all_items = analyzer.get_all_items()
+        least_used_items = analyzer.get_least_used(method="median", inclusive=True)
+        print("Least used assets:", least_used_items)
         
         random.shuffle(singular_list)
         shader_singular_list = []
         for item in singular_list:
-            if item in least_used:
+            if item not in all_items or item in least_used_items:
                 shader_singular_list.append(item)
         random.shuffle(shader_singular_list)
         print(f"LEN_singular_list: {len(singular_list)} >> {len(shader_singular_list)}")
