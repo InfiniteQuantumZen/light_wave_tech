@@ -12,6 +12,11 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+∎ 2026-11-30: Created light_wave_tech/TOOLS/thumbnail_shaders
+- Added screenshot_shaders.py and minimal shader_manager.py
+  This tool creates screenshots of the shaders in DATA/shaders
+  or whichever location is set for them.
+
 ∎ 2026-11-28:
 - Modified recently added 32-bit_STEREO_EQ__light_wave_tech_v1.1.11.py 
   with regard to sync (both xbox controller and hf8) + commented/documented some code.
