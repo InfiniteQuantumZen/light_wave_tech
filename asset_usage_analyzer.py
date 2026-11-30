@@ -80,7 +80,9 @@ exclude_list = [
 ]
 
 class AssetUsageAnalyzer:
-    """Reads an asset log file, counts occurrences, and analyzes usage statistics."""
+    """
+    Reads an asset log file, counts occurrences, and analyzes usage statistics.
+    """
 
     def __init__(
         self,
@@ -120,35 +122,23 @@ class AssetUsageAnalyzer:
                     continue
                 self.counts[asset] += 1
 
+#    def get_all_items(self) -> list[str]:
+#        """Return all unique asset names, sorted from lowest count to highest."""
+#        return [
+#            asset
+#            for asset, _ in sorted(self.counts.items(), key=lambda item: (item[1], item[0]))
+#        ]
+
+    def get_all_items(self) -> list[str]:
+        """Return all unique asset names"""
+        return list(self.counts.keys())
+
     def get_min_max(self) -> tuple[int, int]:
         """Return (min_count, max_count) among all counted assets."""
         if not self.counts:
             raise ValueError("No asset data loaded.")
         values = self.counts.values()
         return min(values), max(values)
-
-#    def get_threshold(
-#        self, method: Literal["midpoint", "mean", "median"] = "midpoint"
-#    ) -> float:
-#        """
-#        Calculate the dividing threshold.
-#        - 'midpoint': (min + max) / 2  (the half-way line between least and most used)
-#        - 'mean': arithmetic average of all asset counts
-#        - 'median': median of all asset counts
-#        """
-#        if not self.counts:
-#            raise ValueError("No asset data loaded.")
-#
-#        values = list(self.counts.values())
-#        if method == "midpoint":
-#            min_val, max_val = min(values), max(values)
-#            return (min_val + max_val) / 2
-#        elif method == "mean":
-#            return statistics.mean(values)
-#        elif method == "median":
-#            return statistics.median(values)
-#        else:
-#            raise ValueError(f"Unknown threshold method: {method}")
 
     def get_threshold(
         self,
@@ -259,6 +249,19 @@ class AssetUsageAnalyzer:
 
 
 #analyzer = AssetUsageAnalyzer("LOG_SHADERS.txt", exclude=exclude_list)
+#all_items = analyzer.get_all_items()
+#for item in all_items:
+#    print(item)
+
+#least_used_items = analyzer.get_least_used(method="median", inclusive=True)
+#for item in least_used_items:
+#    print(item)
+
+#from shader_vars import *
+#for item in SINGULAR_EFFECT_LIST:
+#    if item not in all_items or item in least_used_items:
+#        print(item)
+
 
 # 1. Get general statistics
 #stats = analyzer.get_statistics()
