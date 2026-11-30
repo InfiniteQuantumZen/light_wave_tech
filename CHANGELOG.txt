@@ -13,9 +13,12 @@ NOTE ABOUT CODING: All development is done with windows notepad nothing else is 
 _____________________________________________________________________________________________________________________
 
 ∎ 2026-11-30: Created light_wave_tech/TOOLS/thumbnail_shaders
-- Added screenshot_shaders.py and minimal shader_manager.py
-  This tool creates screenshots of the shaders in DATA/shaders
-  or whichever location is set for them.
+- Added screenshot_shaders.py and minimal shader_manager.py.
+  This tool creates screenshots of the shaders in DATA/shaders or whichever location is set for them.
+
+- Added force_focus_pygame() into main file: 32-bit..._tech_v1.1.11.py because needed to force focus 
+  on pygame window for the song rating to work correctly; also minimizing the command prompt console window 
+  to prevent accidental xbox controller presses interfering with the console window (windows 11 bug).
 
 ∎ 2026-11-28:
 - Modified recently added 32-bit_STEREO_EQ__light_wave_tech_v1.1.11.py 
