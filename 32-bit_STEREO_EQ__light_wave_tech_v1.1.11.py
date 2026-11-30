@@ -348,58 +348,128 @@ class AudioMasterClock:
 #______________________________________________________________________________________________________
 #___RATING_____________________________
 
+import shutil
+import tempfile
+from datetime import datetime
+
 class SongRatingManager:
-    def __init__(self, filepath="song_ratings.json"):
+    def __init__(self, filepath=None):
         """
         Initializes the manager and loads ratings into memory once.
+        Defaults to song_ratings.json next to this script file.
         """
-        self.filepath = filepath
-        # Load ratings into an instance variable (memory) immediately
+        if filepath is None:
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            filepath = os.path.join(base_dir, "song_ratings.json")
+
+        self.filepath = os.path.abspath(filepath)
+        self.backup_path = f"{self.filepath}.bak"
+        self._lock = threading.Lock()
         self.ratings = self._load_ratings()
+
+    def _read_json_file(self, path):
+        with open(path, "r", encoding="utf-8") as file:
+            data = json.load(file)
+        if not isinstance(data, dict):
+            raise ValueError(f"Expected JSON object in {path}, got {type(data).__name__}")
+        return data
 
     def _load_ratings(self):
         """
-        Loads the dictionary of song ratings from the JSON file.
+        Loads ratings safely. Never silently wipes a corrupted file.
         """
-        if os.path.exists(self.filepath):
-            with open(self.filepath, "r", encoding="utf-8") as file:
+        if not os.path.exists(self.filepath):
+            # If main file is missing but backup exists, recover from backup
+            if os.path.exists(self.backup_path):
+                print(f"[RatingManager] Main file missing; recovering from backup: {self.backup_path}")
+                return self._read_json_file(self.backup_path)
+            return {}
+
+        try:
+            return self._read_json_file(self.filepath)
+        except (json.JSONDecodeError, ValueError) as exc:
+            # Preserve the corrupted file so nothing is lost
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            corrupt_copy = f"{self.filepath}.corrupt_{timestamp}"
+            try:
+                shutil.copy2(self.filepath, corrupt_copy)
+                print(f"[RatingManager] WARNING: Corrupted file saved to {corrupt_copy} ({exc})")
+            except OSError as copy_err:
+                print(f"[RatingManager] WARNING: Failed to copy corrupted file: {copy_err}")
+
+            # Try recovering from backup instead of wiping to {}
+            if os.path.exists(self.backup_path):
                 try:
-                    return json.load(file)
-                except json.JSONDecodeError:
-                    return {} 
-        return {}
+                    recovered = self._read_json_file(self.backup_path)
+                    print(f"[RatingManager] Recovered {len(recovered)} ratings from {self.backup_path}")
+                    return recovered
+                except Exception as bak_err:
+                    print(f"[RatingManager] Backup recovery failed: {bak_err}")
+
+            raise RuntimeError(
+                f"Refusing to overwrite corrupted ratings file: {self.filepath}. "
+                f"A copy was saved at {corrupt_copy}."
+            ) from exc
 
     def save_ratings(self):
         """
-        Saves the current dictionary in memory back to the JSON file.
+        Atomically saves the current dictionary to disk and keeps a .bak copy.
         """
-        with open(self.filepath, "w", encoding="utf-8") as file:
-            json.dump(self.ratings, file, indent=4)
+        with self._lock:
+            target_dir = os.path.dirname(self.filepath)
+            os.makedirs(target_dir, exist_ok=True)
+
+            # 1. Update .bak from the existing valid file before replacing it
+            if os.path.exists(self.filepath) and os.path.getsize(self.filepath) > 0:
+                try:
+                    shutil.copy2(self.filepath, self.backup_path)
+                except OSError as exc:
+                    print(f"[RatingManager] Warning: could not update backup: {exc}")
+
+            # 2. Write new JSON to a temp file in the SAME directory
+            fd, tmp_path = tempfile.mkstemp(
+                dir=target_dir,
+                prefix=".song_ratings_",
+                suffix=".tmp"
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+                    json.dump(self.ratings, tmp_file, indent=4, ensure_ascii=False)
+                    tmp_file.flush()
+                    os.fsync(tmp_file.fileno())
+
+                # 3. Atomically replace target (retry briefly if Windows AV/indexer holds a lock)
+                for attempt in range(5):
+                    try:
+                        os.replace(tmp_path, self.filepath)
+                        break
+                    except PermissionError:
+                        if attempt == 4:
+                            raise
+                        time.sleep(0.02)
+            except Exception:
+                if os.path.exists(tmp_path):
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
+                raise
 
     def change_song_rating(self, audio_path, delta):
-        """ 
-        Changes the song's rating by the delta (+1 or -1).
         """
-        song_key = os.path.basename(audio_path) 
-        
-        # 1. Get the current score from MEMORY (not disk)
-        current_score = self.ratings.get(song_key, 0)
-        
-        # 2. Calculate new score
-        new_score = current_score + delta
-        
-        # 3. Update the dictionary in memory
-        self.ratings[song_key] = new_score
-        
-        # 4. Save the updated dictionary to disk
+        Changes the song's rating by delta (+1 or -1) and saves atomically.
+        """
+        song_key = os.path.basename(audio_path)
+
+        with self._lock:
+            current_score = self.ratings.get(song_key, 0)
+            new_score = current_score + delta
+            self.ratings[song_key] = new_score
+
         self.save_ratings()
-        
         print(f"Rating updated | {song_key} | New Score: {new_score} (Change: {delta})")
 
     def get_rating(self, audio_path):
-        """
-        Optional helper: Easily check a song's score elsewhere in your code.
-        """
         song_key = os.path.basename(audio_path)
         return self.ratings.get(song_key, 0)
 
@@ -955,6 +1025,32 @@ try:
     ctypes.windll.user32.SetProcessDPIAware()
 except AttributeError:
     pass
+
+def force_focus_pygame():
+    if sys.platform != "win32":
+        return
+    hwnd = pygame.display.get_wm_info()["window"]
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+
+    fg_hwnd = user32.GetForegroundWindow()
+    if fg_hwnd == hwnd:
+        return
+
+    fg_thread = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+    cur_thread = kernel32.GetCurrentThreadId()
+
+    if fg_thread and fg_thread != cur_thread:
+        user32.AttachThreadInput(cur_thread, fg_thread, True)
+        try:
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+            user32.SetFocus(hwnd)
+        finally:
+            user32.AttachThreadInput(cur_thread, fg_thread, False)
+    else:
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
 
 SCREEN_WIDTH  = 3440
 SCREEN_HEIGHT = 1440
@@ -1797,8 +1893,16 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         SCREEN_HEIGHT = 1440
         flags = pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN
 
+        # 2026-11-30: Needed to force focus on pygame window for the song rating to work correctly
+        user32 = ctypes.windll.user32
+        term_hwnd = user32.GetForegroundWindow()
+        # ... create pygame window & call force_focus_pygame() ...
         pygame.display.set_caption("Lightwave Tech")
         screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), flags, vsync=1)
+        force_focus_pygame()
+        if term_hwnd:
+            user32.ShowWindow(term_hwnd, 6)  # SW_MINIMIZE
+
         screen_info = pygame.display.Info()
         actual_width, actual_height = screen_info.current_w, screen_info.current_h
         print(f"actual_width: {actual_width}")
@@ -2457,7 +2561,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                 # Calculate time in milliseconds for audio sync
                 audio_time_elapsed = int((master_clock_cycle - AV_SYNC_OFFSET) * 1000)
                 audio_time_elapsed_rumble_xbox = int((master_clock_cycle + 0.025) * 1000)
-                audio_time_elapsed_rumble_hf8  = int((master_clock_cycle + 0.030) * 1000)
+                audio_time_elapsed_rumble_hf8  = int((master_clock_cycle + 0.015) * 1000)
 
                 # --- FIX: REMOVE PER-FRAME RANDOMIZATION ---
                 # video_playback_speed = random.uniform(1.9, 2.5) 
@@ -3971,6 +4075,7 @@ if __name__ == '__main__':
 #	light_tunnel_252.txt
 #	gaz_shader_77
 #       bw_vortex.txt
+# TRY rainbow vortex + zoom/rot
 
 
     NUM_SESSIONS = 3
@@ -3982,17 +4087,9 @@ if __name__ == '__main__':
 
 #_____________________________
 
-    ###___PASS_VARIABLE TO play_video_fullscreen() TO ADJUST "shaking"/tilt
-    ###_____ 2026-09-25 ADJUSTED rot to lower values 
-    ###_____ -2 >> -1 and angle_to_apply = angle_to_apply * 0.6
-    ###_____ ALSO TESTED total_frame_count % 30 but i might not have been that good
-
-
-# TRY rainbow vortex + zoom/rot
-
     EVERYTHING         = False
-    CORE_EDITION       = True
-    SUMMER_EDITION     = False
+    CORE_EDITION       = False
+    SUMMER_EDITION     = True
     PSY_TRANCE_EDITION = False
     HARDWAVE_EDITION   = False
     CUSTOM_EDITION     = False
