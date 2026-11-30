@@ -40,7 +40,7 @@ ________________________________________________________________________________
 - Updated helper_functions.intro_countdown to serve a real purpose: "loading audio" 
   which takes some amount of time when applying stereo widening and EQ.
   1. Start the heavy audio processing in the background 
-     ThreadPoolExecutor is used to spin up SUNO_load_and_EQ
+     ProcessPoolExecutor is used to spin up SUNO_load_and_EQ
   2. Run the OpenGL loading screen on the MAIN thread 
      until audio_future.done() is True
   3. Audio is already finished (or just finishing); grab the result:
