@@ -104,7 +104,7 @@ All development is done with windows notepad nothing else is needed. Main file (
 *   [2024-09-19_early_prototype_visual_gamma.py](https://github.com/InfiniteQuantumZen/light_wave_tech/blob/main/2024-09-19_early_prototype_visual_gamma.py)
 *   [2025-10-12_early_prototype.py](https://github.com/InfiniteQuantumZen/light_wave_tech/blob/main/2025-10-12_early_prototype.py)
 
-of which the latter is the one that developed into actual Light Wave Tech. Up-to-date Virtual Reality (SteamVR) version is current R&D project and here you can see what's going on with that: [2.5D_vr_main.py](https://github.com/InfiniteQuantumZen/light_wave_tech/blob/main/2.5D_vr_main.py).
+of which the latter is the one that developed into actual Light Wave Tech. Up-to-date Virtual Reality (SteamVR) version is current R&D project and here you can see what's going on with that: [Virtual_Reality](https://github.com/InfiniteQuantumZen/light_wave_tech/tree/main/Virtual_Reality). 
 
 As the narrative and metaphysical background is integral to this codebase, the following reading materials are provided:
 *   [Notes on HIE Holofractographic Intelligent Emergence](https://github.com/InfiniteQuantumZen/light_wave_tech/tree/main/HIE_Holofractographic_Intelligent_Emergence). These notes demonstrate a unique cognitive fingerprint: analyzing the self through the self for the self: micro is the macro and vice versa; holofractal recursion; HIE as Modus Operandi: a distinct, non-linear, but progressively deepening vector of inquiry. It does not move A to B; it spirals inward from the Macrocosm to the Microcosm, and finally to the Zero Point.
