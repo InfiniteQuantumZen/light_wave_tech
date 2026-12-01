@@ -1,3 +1,104 @@
+"""
+R&D: Here is a complete reimagining of 2.5D_vr_main.py tailored to your two-phase
+plan, your 3440×1440 desktop, and your PSVR2 (~4000×4000 per eye at 190% SteamVR
+supersampling).
+
+Architectural Decisions: Why This Structure Works Best for Phase 1 → Phase 2
+
+1.  DirectX Capture (rapidshot / dxcam) + OpenGL Stereo Renderer (moderngl) for
+    Phase 1
+
+      - As noted in research.txt, Python has no pip-installable "ModernGL for
+        DirectX 11" equivalent (DirectPython 11 is obsolete, and wgpu-py targets
+        Vulkan/DX12 rather than D3D11). Writing a pure Direct3D 11 renderer in
+        Python requires ~500 lines of raw ctypes COM vtable pointers for
+        ID3D11Device, swapchains, HLSL compilation, and render targets.
+      - Instead, for Phase 1, we shift screen acquisition to DirectX (DXGI
+        Desktop Duplication) via rapidshot (preferred because its GpuConverter
+        gives you zero-copy PyTorch/TensorRT tensors in Phase 2) with dxcam as
+        an automatic fallback.
+      - Zero CPU color conversion: Both rapidshot and dxcam output raw BGRA. By
+        setting screen_tex.swizzle = 'BGRA' in moderngl, OpenGL swaps the
+        channels for free on the GPU.
+      - Idle-frame efficiency: DXGI Desktop Duplication only emits a frame when
+        pixels on the screen actually change (grab() returns None when idle). A
+        background capture thread grabs changed frames asynchronously, so your
+        90Hz/120Hz PSVR2 head tracking (waitGetPoses) never blocks on
+        AcquireNextFrame.
+      - Future zero-copy upgrade: Once Phase 1 + Phase 2 depth stereo are
+        proven, if uploading 3440×1440 (19.8 MB) on active video frames ever
+        cuts into your frame budget, you can bridge the ID3D11Texture2D directly
+        into moderngl via WGL_NV_DX_interop2 or port the ~150 lines of renderer
+        code to D3D11 (openvr.TextureType_DirectX) without changing any of your
+        VR math or depth logic.
+
+2.  Four Desktop-in-VR Pitfalls Solved in Phase 1
+
+      - Invisible Mouse Cursor: DXGI Desktop Duplication omits the hardware
+        mouse cursor from the desktop surface texture. The script queries Win32
+        GetCursorInfo (with Per-Monitor DPI Awareness enabled so 3440×1440
+        coordinates match 1:1 even if Windows scaling is >100%) and draws a
+        crisp, anti-aliased arrow cursor inside the VR shader at full ~4000×4000
+        clarity.
+      - No "Hall of Mirrors" Self-Capture: Calling
+        SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) (0x00000011) on
+        the desktop mirror window makes Windows DWM exclude the VR mirror window
+        from DXGI capture—so it won't obstruct your desktop or create infinite
+        recursion inside VR.
+      - Sharp Desktop Text at ~4000×4000: Calling build_mipmaps() + anisotropy
+        = 8.0 on the 3440×1440 texture prevents small Windows/browser text from
+        shimmering as you move your head.
+      - Ultrawide Geometry + Recentering: Replaces the two portrait slots with a
+        single 3440×1440 (2.389:1) virtual plane, plus an R hotkey to snap the
+        screen directly in front of wherever you are sitting with your PSVR2.
+
+How Phase 2 (Real-Time Depth Map Stereo) Plugs Directly Into This
+
+Once you confirm Phase 1 feels crisp, responsive, and comfortable on your PSVR2,
+here is the cleanest way to add Depth Anything stereo in Phase 2:
+
+1.  Model Choice for 3440×1440 Real-Time Stereo:
+
+      - Depth Anything V2 Small (ViT-S, ~25M params) exported to TensorRT FP16
+        (or ONNX Runtime CUDA EP) at 518×224 (matching your 21:9 aspect ratio as
+        a multiple of patch size 14).
+      - At 518×224 FP16 on an RTX GPU, inference takes ~2–5 ms, and running it
+        asynchronously in a GPU worker thread decouples AI inference rate
+        (e.g., 60–90 Hz) from your 90Hz/120Hz PSVR2 compositor loop.
+      - For movies/YouTube/VLC, adding a lightweight temporal EMA smoothing
+        (depth = 0.8 * curr + 0.2 * prev) prevents depth flicker between frames
+        without hurting responsiveness.
+
+2.  Zero-Copy Capture → AI Pipeline via rapidshot:
+
+      - Instead of resizing 3440×1440 on the CPU, rapidshot's GpuConverter
+        downscales and normalizes the DXGI texture straight on the GPU into a
+        (1, 3, 224, 518) FP16 PyTorch tensor (to_torch()), runs Depth Anything
+        V2, and only transfers the tiny 518×224 (~116 KB FP16/uint8) depth map
+        into a second texture tex_depth (location 1).
+
+3.  Replacing the Old Brightness Hack in the Fragment Shader:
+
+      - In your original script, depth was approximated from pixel luminance
+        (brightness = dot(base_color.rgb, ...)).
+      - In Phase 2, you pass tex_depth into the fragment shader and do a
+        short 6–8 step ray-heightfield march (or inverse parallax shift along
+        the view ray (scr_rd.xy / abs(scr_rd.z)) weighted by u_depth_strength),
+        clamping around steep depth discontinuities so foreground objects pop
+        out in true 3D without halo artifacts—and keeping the cursor rendered on
+        top (or matched to the hovered surface's depth!) so clicking Windows
+        icons remains effortless.
+
+4.  Optional Pure-D3D11 / Interop Optimization:
+
+      - Because PSVR2 at 190% (~4000×4000 per eye) already pushes ~32M
+        pixels/frame, if you notice any frame drops during 60fps video playback
+        in Phase 1 or Phase 2, toggle M off first (disables the mirror pass),
+        and if needed we can either add WGL_NV_DX_interop2 (ctypes binding the
+        DXGI ID3D11Texture2D straight into screen_tex.glo with zero CPU copy) or
+        migrate the renderer to Direct3D 11 (TextureType_DirectX).
+"""
+
 # pip install rapidshot moderngl pygame openvr numpy
 # (or `pip install dxcam` instead of rapidshot)
 
