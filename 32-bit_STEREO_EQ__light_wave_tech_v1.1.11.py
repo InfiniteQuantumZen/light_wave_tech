@@ -651,10 +651,11 @@ THRESHOLD_HIHAT_RUMBLE = 0.397
 
 
 ENABLE_OBS_MODE_EFFECT = 1
-DEBUG = False
-CONSOLE = True
-PLAYLIST = True
 SHIFT_STATIC = 1
+DEBUG = False
+PLAYLIST = True
+CONSOLE = True
+CONSOLE_UPDATE_INTERVAL = 3  # 2 = ~20 Hz console updates, 3 = ~13 Hz
 
 def Log_Neural_Indices(indices):
     log_file = "LOG_neural_indices.txt"
@@ -1082,7 +1083,7 @@ class HF8SerialRumble:
 #       "bass":  (2, 3),  # TESTING buttock_boost
     }
 
-    def __init__(self, port="COM4"):
+    def __init__(self, port="AUTO", vid=None, pid=None):
         self.ser = None
         self.port = None
         self.is_connected = False
@@ -1091,7 +1092,7 @@ class HF8SerialRumble:
         self.end_times = {"bass": 0.0, "snare": 0.0, "hihat": 0.0}
         self.last_motor_vals = [-1] * 8  # Cache to avoid resending unchanged values
 
-        if port and port.upper() != "AUTO":
+        if port and isinstance(port, str) and port.upper() != "AUTO" and vid is None and pid is None:
             self._connect_direct(port)
         else:
             self._auto_detect(vid=vid, pid=pid)
@@ -1203,6 +1204,12 @@ class HF8SerialRumble:
             except serial.SerialException:
                 print("HF8 disconnected!")
                 self.is_connected = False
+                self.last_motor_vals = [-1] * 8
+                try:
+                    self.ser.close()
+                except serial.SerialException:
+                    pass
+                self.ser = None
 
     def trigger(self, band, force, duration):
         if force <= 0.0 or duration <= 0.0:
@@ -1237,8 +1244,13 @@ class HF8SerialRumble:
         """
         self.stop()
         if self.ser and self.ser.is_open:
-            self.ser.close()
+            try:
+                self.ser.close()
+            except serial.SerialException:
+                pass
+        self.ser = None
         self.is_connected = False
+        self.last_motor_vals = [-1] * 8
 
 #______________________________________________________________________________________________________
 #___CONTROLLER_________________________
@@ -1847,38 +1859,48 @@ def resize_frame_arr(frame_np, position, dimensions, buffer):
 #______________________________________________________________________________________________________
 #___BACKGROUND THREAD FUNCTIONS________
 
-def video_loader_worker_left(filenames, video_queue):
+def video_loader_worker(filenames, video_queue, stop_event):
     for fname in filenames:
+        if stop_event.is_set():
+            break
         try:
-            # Drop MoviePy, use the OpenCV wrapper
-            clip = FastVideoClip(fname) 
-            video_queue.put((fname, clip)) 
+            clip = FastVideoClip(fname)
+            while not stop_event.is_set():
+                try:
+                    video_queue.put((fname, clip), timeout=0.1)
+                    break
+                except queue.Full:
+                    continue
+            else:
+                # stop_event triggered before this clip could be queued
+                safe_close_clip(clip)
+                break
         except Exception as e:
             print(f"[ERROR] Failed to load {fname}: {e}")
-    #video_queue.put(None)
-    video_queue.put((None, None))
 
-def video_loader_worker_right(filenames, video_queue):
-    for fname in filenames:
-        try:
-            # Drop MoviePy, use the OpenCV wrapper
-            clip = FastVideoClip(fname) 
-            video_queue.put((fname, clip)) 
-        except Exception as e:
-            print(f"[ERROR] Failed to load {fname}: {e}")
-    #video_queue.put(None)
-    video_queue.put((None, None))
+    if not stop_event.is_set():
+        while not stop_event.is_set():
+            try:
+                video_queue.put((None, None), timeout=0.1)
+                break
+            except queue.Full:
+                continue
 
-def video_loader_worker_triune(filenames, video_queue):
-    for fname in filenames:
+def drain_video_queue(video_queue):
+    while True:
         try:
-            # Drop MoviePy, use the OpenCV wrapper
-            clip = FastVideoClip(fname) 
-            video_queue.put((fname, clip)) 
-        except Exception as e:
-            print(f"[ERROR] Failed to load {fname}: {e}")
-    #video_queue.put(None)
-    video_queue.put((None, None))
+            item = video_queue.get_nowait()
+        except queue.Empty:
+            break
+
+        if isinstance(item, tuple) and len(item) == 2:
+            _, cached_clip = item
+        else:
+            cached_clip = item
+
+        if cached_clip is not None:
+            safe_close_clip(cached_clip)
+
 
 #______________________________________________________________________________________________________________
 #___MAIN_LOOP_FUNCTION_________________
@@ -2089,7 +2111,8 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                 video_playback_speeds.append(1.0) # Default speed for static
             else:
                 video_default_duration = 12.0
-                speed = random.uniform(2.0, 2.3)
+                #speed = random.uniform(2.0, 2.3)
+                speed = random.uniform(1.8, 2.1)
                 video_duration = video_default_duration / speed
                 video_playback_speeds.append(speed) # Save the speed for this specific video
             video_durations.append(video_duration)
@@ -2099,13 +2122,14 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
 
         # --- SETUP THE SLIDING CACHE (QUEUE) ---
         MAX_CACHE_SIZE = 5
+        video_stop_event = threading.Event()
 
         # Start the background loader thread
         video_queue_left = queue.Queue(maxsize=MAX_CACHE_SIZE)
         print(f"Starting background loader thread LEFT (Max cache: {MAX_CACHE_SIZE} videos)...")
         loader_thread_left = threading.Thread(
-            target=video_loader_worker_left, 
-            args=(video_filenames_left, video_queue_left), 
+            target=video_loader_worker, 
+            args=(video_filenames_left, video_queue_left, video_stop_event), 
             daemon=True
         )
         loader_thread_left.start()
@@ -2114,8 +2138,8 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         video_queue_right = queue.Queue(maxsize=MAX_CACHE_SIZE)
         print(f"Starting background loader thread RIGHT (Max cache: {MAX_CACHE_SIZE} videos)...")
         loader_thread_right = threading.Thread(
-            target=video_loader_worker_right, 
-            args=(video_filenames_right, video_queue_right), 
+            target=video_loader_worker, 
+            args=(video_filenames_right, video_queue_right, video_stop_event), 
             daemon=True
         )
         loader_thread_right.start()
@@ -2127,8 +2151,8 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         video_queue_triune = queue.Queue(maxsize=MAX_CACHE_SIZE)
         print(f"Starting background loader thread TRIUNE (Max cache: {MAX_CACHE_SIZE} videos)...")
         loader_thread_triune = threading.Thread(
-            target=video_loader_worker_triune, 
-            args=(video_filenames_vertical_triune, video_queue_triune), 
+            target=video_loader_worker, 
+            args=(video_filenames_vertical_triune, video_queue_triune, video_stop_event), 
             daemon=True
         )
         loader_thread_triune.start()
@@ -2510,7 +2534,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
 
         # Play the audio; this directly interfaces with WASAPI/DirectSound
         if inferred_channels > 2:
-            AV_SYNC_OFFSET = 0.015 # 2026-11-22: THIS IS GOOD (TEST WITH VIBRATION)
+            AV_SYNC_OFFSET = 0.015 # 2026-11-22: THIS IS GOOD (TESTED WITH VIBRATION)
             master_clock = AudioMasterClock(my_song_array, sample_rate)
             stream = sd.OutputStream(
                 samplerate=sample_rate, 
@@ -2519,7 +2543,8 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                 latency=0.125
             )
         else:
-            AV_SYNC_OFFSET = 0.015 # 2026-11-23: THIS IS GOOD (TEST WITHOUT VIBRATION)
+            #AV_SYNC_OFFSET = 0.015 # 2026-11-23: THIS IS GOOD (TESTED WITHOUT VIBRATION)
+            AV_SYNC_OFFSET = 0.019 # 2026-12-01: THIS IS GOOD (TESTED WITHOUT VIBRATION)
             master_clock = AudioMasterClock(my_song_array, sample_rate)
             stream = sd.OutputStream(
                 samplerate=sample_rate, 
@@ -2539,6 +2564,9 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
             f.write(f"{log_AV_SYNC_OFFSET}\n")
         # --- log end ---
 
+        console_mask_uploaded = False
+        console_mask_outro_uploaded = False
+
         # perf_time is used to advance video frames
         start_time = time.perf_counter()
         last_loop_time = start_time
@@ -2546,7 +2574,11 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         with stream:
             while running:
 
-                total_frame_count += 1          
+                total_frame_count += 1
+
+                # (total_frame_count - 1) % N == 0 guarantees Frame 1 is always drawn/uploaded,
+                # then evenly skips every N-1 frames afterward
+                update_console_this_frame = ((total_frame_count - 1) % CONSOLE_UPDATE_INTERVAL == 0)
 
                 # --- CALCULATE DELTA TIME ---
                 current_perf_time = time.perf_counter()
@@ -2559,9 +2591,14 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                 current_pygame_time = master_clock_cycle
             
                 # Calculate time in milliseconds for audio sync
+#                audio_time_elapsed = int((master_clock_cycle - AV_SYNC_OFFSET) * 1000)
+#                audio_time_elapsed_rumble_xbox = int((master_clock_cycle + 0.025) * 1000)
+#                audio_time_elapsed_rumble_hf8  = int((master_clock_cycle + 0.015) * 1000)
+
                 audio_time_elapsed = int((master_clock_cycle - AV_SYNC_OFFSET) * 1000)
                 audio_time_elapsed_rumble_xbox = int((master_clock_cycle + 0.025) * 1000)
-                audio_time_elapsed_rumble_hf8  = int((master_clock_cycle + 0.015) * 1000)
+                audio_time_elapsed_rumble_hf8  = int((master_clock_cycle + 0.018) * 1000)
+
 
                 # --- FIX: REMOVE PER-FRAME RANDOMIZATION ---
                 # video_playback_speed = random.uniform(1.9, 2.5) 
@@ -3085,7 +3122,8 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                     #___HARVEST RESULTS AND DRAW THE FRAMES___
 
                     combined_surface.fill(BLACK)
-                    if CONSOLE: console_surface_1.fill(BLACK)
+                    if CONSOLE and update_console_this_frame: 
+                        console_surface_1.fill(BLACK)
 
                     if current_time_matrix_code_video_left < matrix_code_video_left.duration:
                         futures_matrix.append(executor.submit(process_matrix_video, matrix_code_video_left, \
@@ -3217,15 +3255,18 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                                 max_chars = 200
                             else:
                                 max_chars = 60
-                            draw_console(
-                                console_obj=console_stdout,
-                                target_surface=console_surface_1, 
-                                font=console_font_2, 
-                                start_x=1380,
-                                start_y=40,
-                                max_height=200,
-                                max_chars=max_chars
-                            )
+
+                            if update_console_this_frame:
+                                draw_console(
+                                    console_obj=console_stdout,
+                                    target_surface=console_surface_1, 
+                                    font=console_font_2, 
+                                    start_x=1380,
+                                    start_y=40,
+                                    max_height=200,
+                                    max_chars=max_chars
+                                )
+
                             # variables for the console_filestream
                             start_x = 280
                             start_y = 260
@@ -3235,17 +3276,18 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                             console_filestream_font = console_font_3
 
                             console_filestream.update(chars_per_tick=5)
-
-                            draw_console(
-                                console_obj=console_filestream,
-                                target_surface=console_surface_1, 
-                                font=console_filestream_font, 
-                                start_x=start_x,
-                                start_y=start_y,
-                                max_height=max_height,
-                                max_chars=max_chars,
-                                color=console_color
-                            )
+                            
+                            if update_console_this_frame:
+                                draw_console(
+                                    console_obj=console_filestream,
+                                    target_surface=console_surface_1, 
+                                    font=console_filestream_font, 
+                                    start_x=start_x,
+                                    start_y=start_y,
+                                    max_height=max_height,
+                                    max_chars=max_chars,
+                                    color=console_color
+                                )
 
                     #___APPLY_UI_AUDIO_BAR_VIZ___
                     current_amplitudes = [current_amplitude_bass, current_amplitude_snare, current_amplitude_hihat]
@@ -3544,8 +3586,6 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                         fps_text = debug_font.render(f"{fps} | L: {video_queue_left.qsize()}/{MAX_CACHE_SIZE} <> R: {video_queue_right.qsize()}/{MAX_CACHE_SIZE} | video_width_left: {video_width_left} | video_width_right: {video_width_right} | video_width_vertical_triune_1: {video_width_vertical_triune_1} | glitch_type_left: {glitch_type_left} | glitch_type_right: {glitch_type_right}", True, (255, 255, 255))
                         combined_surface.blit(fps_text, (10, 10))
 
-                    fps_debug.append(clock.get_fps())
-
                     #______________________________________________________________________________________________________
                     #___APPLY_FLASH_EFFECT___
 
@@ -3650,15 +3690,18 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
 
                     console_textures = []
                     if CONSOLE:
-                        console_texture_1.write(console_surface_1.get_view('1'))
+                        if update_console_this_frame:
+                            console_texture_1.write(console_surface_1.get_view('1'))
 
                         if audio_time_elapsed >= ((audio_len*1000)-7000):
-                            #___ANUTTARA_VIMUTTI_LOGO___
-                            console_surface_mask.fill(BLACK)
-                            console_surface_mask.blit(mask_image_2, (0, 0))
+                            if not console_mask_outro_uploaded:
+                                #___ANUTTARA_VIMUTTI_LOGO___
+                                console_surface_mask.fill(BLACK)
+                                console_surface_mask.blit(mask_image_2, (0, 0))
+                                console_texture_mask.write(console_surface_mask.get_view('1'))
+                        elif not console_mask_uploaded:
                             console_texture_mask.write(console_surface_mask.get_view('1'))
-                        else:
-                            console_texture_mask.write(console_surface_mask.get_view('1'))
+                            console_mask_uploaded = True
 
                         console_textures.append(console_texture_1)
                         console_textures.append(console_texture_mask)
@@ -3866,23 +3909,22 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         safe_close_clip(matrix_code_video_left)
         safe_close_clip(matrix_code_video_right)
 
+        video_stop_event.set()
+
         print("Emptying cache and closing background processes (L)...")
-        while not video_queue_left.empty():
-            cached_clip = video_queue_left.get()
-            if cached_clip is not None:
-                safe_close_clip(cached_clip)
+        drain_video_queue(video_queue_left)
+        loader_thread_left.join(timeout=1.0)
+        drain_video_queue(video_queue_left)
 
         print("Emptying cache and closing background processes (R)...")
-        while not video_queue_right.empty():
-            cached_clip = video_queue_right.get()
-            if cached_clip is not None:
-                safe_close_clip(cached_clip)
+        drain_video_queue(video_queue_right)
+        loader_thread_right.join(timeout=1.0)
+        drain_video_queue(video_queue_right)
 
         print("Emptying cache and closing background processes (TRI)...")
-        while not video_queue_triune.empty():
-            cached_clip = video_queue_triune.get()
-            if cached_clip is not None:
-                safe_close_clip(cached_clip)
+        drain_video_queue(video_queue_triune)
+        loader_thread_triune.join(timeout=1.0)
+        drain_video_queue(video_queue_triune)
 
         #executor.shutdown(wait=False)
         executor.shutdown(wait=True)
@@ -3899,6 +3941,9 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         # This will print the full, multi-line error showing the exact file, 
         # the exact line number, and the true root cause.
         traceback.print_exc()
+        hf8_seat.stop()
+        xbox_rumble_1.stop()
+        xbox_rumble_2.stop()
         exit_signal = True
 
     return exit_signal
@@ -4071,7 +4116,6 @@ if __name__ == '__main__':
 
 #### >>>>> 2026-11-26:
 #use in intro
-#       some_continuum.txt
 #	light_tunnel_252.txt
 #	gaz_shader_77
 #       bw_vortex.txt
@@ -4207,6 +4251,9 @@ if __name__ == '__main__':
             print("Kill command received. Exiting playlist gracefully...")
             break  # <--- This immediately stops the 'for' loop
 
+    hf8_seat.close()
+    xbox_rumble_1.stop()
+    xbox_rumble_2.stop()
     pygame.quit()
     sys.exit()
     
