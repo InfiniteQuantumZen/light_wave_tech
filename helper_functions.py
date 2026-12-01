@@ -1,13 +1,4 @@
-#CONTINUE CHECKING FROM HERE: G:\PSY-MEDITATION_ETC\PSY-MEDITATION_ETC\CHECK_4
-
-# ═══════⊰❀⊱═══════
-# ⊱ ──────────── {⋅. ✧ .⋅} ──────────── ⊰
-
-#All-That-Is
-
-#<br>```
-
-#<br>````<br>
+# helper_functions.py
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
@@ -17,7 +8,6 @@ import random
 import pygame
 import math
 import time
-import cv2
 
 import shader_manager
 
@@ -37,122 +27,71 @@ def get_sysfont(name, size):
         SYSFONT_CACHE[key] = pygame.font.SysFont(name, size)
     return SYSFONT_CACHE[key]
 
-class FastVideoClip:
-    """
-    A drop-in replacement for MoviePy's VideoFileClip using OpenCV.
-    Completely eliminates FFMPEG subprocess pipe overhead and GIL locks.
-    """
-    def __init__(self, filename):
-        self.cap = cv2.VideoCapture(filename)
-        
-        self.fps = self.cap.get(cv2.CAP_PROP_FPS)
-        if self.fps <= 0:
-            self.fps = 24.0 # Fallback
-            
-        self.frame_count = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        self.duration = self.frame_count / self.fps if self.fps > 0 else 0
-        
-        w = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        h = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        self.size = (w, h)
-        
-        self.current_frame_idx = -1
-        self.last_rgb_frame = None
-
-    def get_frame(self, t):
-        # Calculate which frame index we need for this specific timestamp
-        target_idx = int(round(t * self.fps))
-
-        if target_idx >= self.frame_count:
-            target_idx = max(0, self.frame_count - 1)
-
-        # OPTIMIZATION: If the main loop runs faster than the video FPS, 
-        # we might query the same frame twice. Just return the cached frame instantly!
-        if target_idx == self.current_frame_idx and self.last_rgb_frame is not None:
-            return self.last_rgb_frame
-
-        # If the timeline jumps backwards (e.g. video loops or changes), reset pointer
-        if target_idx < self.current_frame_idx:
-            self.cap.set(cv2.CAP_PROP_POS_FRAMES, target_idx)
-            self.current_frame_idx = target_idx - 1
-        
-        # Fast-forward without decoding (skips IPC/decoding overhead)
-        while self.current_frame_idx < target_idx:
-            success = self.cap.grab()
-            if not success:
-                break
-            self.current_frame_idx += 1
-            
-        # Retrieve and decode ONLY the frame we actually need
-        success, frame = self.cap.retrieve()
-        if success:
-            self.last_rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        elif self.last_rgb_frame is None:
-            self.last_rgb_frame = np.zeros((self.size[1], self.size[0], 3), dtype=np.uint8)
-            
-        return self.last_rgb_frame
-
-    def close(self):
-        if self.cap.isOpened():
-            self.cap.release()
-
-def is_clip_alive(clip):
-    """
-    Return True if *clip* is a MoviePy clip that still has an open reader.
-    Works with:
-        - moviepy.editor.VideoFileClip (1.x)
-        - moviepy.VideoFileClip (2.x)
-        - any clip that has a .reader attribute
-    """
-    if clip is None:
-        return False
-
-    # All clip objects have a .reader attribute (or .audio.reader for audio)
-    return hasattr(clip, "reader") and getattr(clip, "reader", None) is not None
-
-def safe_close_clip(clip):
-    """
-    Safely closes our OpenCV wrapper or falls back to MoviePy close if mixed.
-    """
-    if clip is None:
-        return
-        
-    # If it's our new OpenCV FastVideoClip
-    if hasattr(clip, "cap"):
-        clip.close()
-        return
-
-    # Fallback for old MoviePy objects (just in case you still use them somewhere)
-    if hasattr(clip, "reader") and getattr(clip, "reader", None) is not None:
-        try:
-            if getattr(clip, "audio", None) is not None:
-                if hasattr(clip.audio.reader, "close_proc"):
-                    clip.audio.reader.close_proc()
-            clip.reader.close()
-            clip.close()
-        except Exception as e:
-            pass
+# --- intro countdown specific thing ---
+from dataclasses import dataclass
+@dataclass
+class ShaderConfig:
+    shader: str
+    texture_1: str | None = None
+    texture_2: str | None = None
 
 def intro_countdown(ctx: moderngl.Context, screen_w, screen_h, is_done=None, min_seconds=2.0, countdown_seconds=3.0):
     start_time = time.perf_counter()
-
     intro_surface = pygame.Surface((screen_w, screen_h), flags=pygame.SRCALPHA)
 
-    shader_paths = [
-        "DATA/shaders/music_video/v2/surface_passthrough_with_supercluster.txt",
-        "DATA/shaders/music_video/v2/surface_passthrough_with_normalize_glitchy_fx.txt",
-        "DATA/shaders/music_video/v2/surface_passthrough_with_dimethyltryptamin_2.txt",
-        "DATA/shaders/music_video/v2/surface_passthrough_with_tunnel_fract_003.txt",
-        "DATA/shaders/music_video/v2/surface_passthrough_with_ethereal_magma.txt",
+# "DATA/shaders/music_video/v2/surface_passthrough_with_rainbow_cubic.txt", # MOD TO MOVE ONLY z-axis
+
+    intro_shaders = [
+        ShaderConfig("DATA/shaders/music_video/v2/surface_passthrough_with_supercluster.txt"),
+        ShaderConfig("DATA/shaders/music_video/v2/surface_passthrough_with_normalize_glitchy_fx.txt"),
+        ShaderConfig("DATA/shaders/music_video/v2/surface_passthrough_with_dimethyltryptamin_2.txt"),
+        ShaderConfig("DATA/shaders/music_video/v2/surface_passthrough_with_tunnel_fract_003.txt"),
+        ShaderConfig("DATA/shaders/music_video/v2/surface_passthrough_with_ethereal_magma.txt"),
+        ShaderConfig("DATA/shaders/music_video/v2/surface_passthrough_with_some_continuum.txt"),
+        ShaderConfig("DATA/shaders/music_video/v2/surface_passthrough_with_dream_entity.txt"),
+        ShaderConfig("DATA/shaders/music_video/v2/surface_passthrough_with_neon_colorful_tunnel.txt"),
+        ShaderConfig("DATA/shaders/music_video/v2/surface_passthrough_with_space_reactor.txt"),
+        ShaderConfig("DATA/shaders/music_video/v2/surface_passthrough_with_tunnel_001.txt"),
+        ShaderConfig(
+            "DATA/shaders/music_video/v2/surface_passthrough_with_cosmic_horizon.txt", 
+            texture_1="RGBAnoise_medium_256x256.png",
+        ),
+        ShaderConfig(
+            "DATA/shaders/music_video/v2/surface_passthrough_with_happy_star.txt",
+            texture_1="RGBAnoise_medium_256x256.png",
+        ),
+        ShaderConfig(
+            "DATA/shaders/music_video/v2/surface_passthrough_with_window.txt",
+            texture_1="DATA/textures/tex_psy_006_960x640.png",
+            texture_2="DATA/textures/lichen_1024x1024.jpg"
+        )
     ]
-    shader_filepath = random.choice(shader_paths)
+
+    random_index = random.randint(0, len(intro_shaders)-1)
+    shader_filepath = intro_shaders[random_index].shader
+    print(f"intro_countdown::shader_filepath: {shader_filepath}")
+
+    if intro_shaders[random_index].texture_1:
+        texture_1 = shader_manager.ImageTexture(ctx, intro_shaders[random_index].texture_1)
+        texture_1.use(location=1)
+
+    if intro_shaders[random_index].texture_2:
+        texture_2 = shader_manager.ImageTexture(ctx, intro_shaders[random_index].texture_2)
+        texture_2.use(location=2)
 
     intro_prog, intro_vao = shader_manager.load_shadertoy(ctx, shader_filepath)
 
     if 'iResolution' in intro_prog:
         intro_prog['iResolution'].value = (screen_w, screen_h, 1.0)
+
     if 'iChannel0' in intro_prog:
         intro_prog['iChannel0'].value = 0
+
+    if 'iChannel1' in intro_prog:
+        intro_prog['iChannel1'].value = 1
+
+    if 'iChannel2' in intro_prog:
+        intro_prog['iChannel2'].value = 2
 
     render_texture = ctx.texture((screen_w, screen_h), 4)
     render_texture.swizzle = 'BGRA'
@@ -250,6 +189,12 @@ def intro_countdown(ctx: moderngl.Context, screen_w, screen_h, is_done=None, min
         pygame.display.flip()
 
         clock.tick(60)
+
+    if intro_shaders[random_index].texture_1:
+        if texture_1: texture_1.release()
+
+    if intro_shaders[random_index].texture_2:
+        if texture_2: texture_2.release()
 
     render_texture.release()
     intro_prog.release()
@@ -397,382 +342,6 @@ def title_intro(surface, current_time, audio_path, screen_w, screen_h): #, curre
             surface.blit(song_title_text, (title_x_additional+int(random_var_1/2), title_y_additional-int(random_var_2/2)))
         elif random_orientation == 8:
             surface.blit(song_title_text, (title_x_additional-int(random_var_1/2), title_y_additional+int(random_var_2/2)))
-
-
-#_______________________
-
-def process_intro_video(screen_w, screen_h, video, video_current_time, position):
-    frame_np = video.get_frame(video_current_time)
-    video_width, video_height = video.size
-
-    if video_width < screen_w:
-        resized_np = cv2.resize(frame_np, (screen_w, screen_h), interpolation=cv2.INTER_LINEAR)
-        frame_np = np.swapaxes(resized_np, 0, 1)
-    else:
-        frame_np = np.swapaxes(frame_np, 0, 1)
-
-    frame_surface = pygame.surfarray.make_surface(frame_np)
-    return frame_surface, position
-
-def render_title_intro(surface, current_time, mask_image, current_audio_file_idx, \
-                       num_audio_files, song_title_1, song_title_2, title_x, title_y, \
-                       title_x_additional, title_y_additional, \
-                       large_font, small_font, tiny_font, debug_font):
-
-    additional_y_offset = 50
-
-    surface.blit(mask_image, (0, 0))
-    surface.blit(mask_image, (0, 0))
-    surface.blit(mask_image, (0, 0))
-
-    random_var_1 = random.randint(1, 5)
-    if random_var_1 == 1:   random_color_1 = CYAN
-    elif random_var_1 == 2: random_color_1 = PINK
-    elif random_var_1 == 3: random_color_1 = PURPLE
-    elif random_var_1 == 4: random_color_1 = GREEN
-    elif random_var_1 == 5: random_color_1 = WHITE
-
-    random_var_2 = random.randint(1, 5)
-    if random_var_2 == 1:   random_color_2 = CYAN
-    elif random_var_2 == 2: random_color_2 = PINK
-    elif random_var_2 == 3: random_color_2 = PURPLE
-    elif random_var_2 == 4: random_color_2 = GREEN
-    elif random_var_2 == 5: random_color_2 = WHITE
-
-    song_title_text = large_font.render(f"{song_title_1}", True, random_color_1) 
-    surface.blit(song_title_text, (title_x, title_y))
-    song_title_text = large_font.render(f"{song_title_1}", True, random_color_2)
- 
-    random_orientation = random.randint(1, 8)
-    if random_orientation == 1:
-        surface.blit(song_title_text, (title_x+random_var_1, title_y+random_var_2))
-    elif random_orientation == 2:
-        surface.blit(song_title_text, (title_x-random_var_1, title_y-random_var_2))
-    elif random_orientation == 3:
-        surface.blit(song_title_text, (title_x+random_var_1, title_y-random_var_2))
-    elif random_orientation == 4:
-        surface.blit(song_title_text, (title_x-random_var_1, title_y+random_var_2))
-
-    if random_orientation == 5:
-        surface.blit(song_title_text, (title_x+int(random_var_1/2), title_y+int(random_var_2/2)))
-    elif random_orientation == 6:
-        surface.blit(song_title_text, (title_x-int(random_var_1/2), title_y-int(random_var_2/2)))
-    elif random_orientation == 7:
-        surface.blit(song_title_text, (title_x+int(random_var_1/2), title_y-int(random_var_2/2)))
-    elif random_orientation == 8:
-        surface.blit(song_title_text, (title_x-int(random_var_1/2), title_y+int(random_var_2/2)))
-
-    if num_audio_files > 0:
-        counter_text = small_font.render(f"{current_audio_file_idx}/{num_audio_files} > {399-int(current_time)} <", True, (255, 255, 255))
-    else:
-        counter_text = small_font.render(f"{399-int(current_time)}", True, (255, 255, 255))
-
-    if len(song_title_2) > 0:
-        surface.blit(counter_text, (title_x, title_y+140+additional_y_offset))
-    else:
-        surface.blit(counter_text, (title_x, title_y+140))
-
-    if len(song_title_2) > 0:
-        song_title_text = large_font.render(f"{song_title_2}", True, random_color_1) 
-        surface.blit(song_title_text, (title_x_additional, title_y_additional))
-        song_title_text = large_font.render(f"{song_title_2}", True, random_color_2)
- 
-        random_orientation = random.randint(1, 8)
-        if random_orientation == 1:
-            surface.blit(song_title_text, (title_x_additional+random_var_1, title_y_additional+random_var_2))
-        elif random_orientation == 2:
-            surface.blit(song_title_text, (title_x_additional-random_var_1, title_y_additional-random_var_2))
-        elif random_orientation == 3:
-            surface.blit(song_title_text, (title_x_additional+random_var_1, title_y_additional-random_var_2))
-        elif random_orientation == 4:
-            surface.blit(song_title_text, (title_x_additional-random_var_1, title_y_additional+random_var_2))
-
-        if random_orientation == 5:
-            surface.blit(song_title_text, (title_x_additional+int(random_var_1/2), title_y_additional+int(random_var_2/2)))
-        elif random_orientation == 6:
-            surface.blit(song_title_text, (title_x_additional-int(random_var_1/2), title_y_additional-int(random_var_2/2)))
-        elif random_orientation == 7:
-            surface.blit(song_title_text, (title_x_additional+int(random_var_1/2), title_y_additional-int(random_var_2/2)))
-        elif random_orientation == 8:
-            surface.blit(song_title_text, (title_x_additional-int(random_var_1/2), title_y_additional+int(random_var_2/2)))
-                
-    if current_time >= 25:                  
-        debug_txt = tiny_font.render(f"Loading neural_indices...", True, (255, 255, 255))
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x, title_y+200+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x, title_y+200))
-    if current_time >= 50:
-        debug_txt = tiny_font.render(f"AUDIO: Loading data...", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x, title_y+230+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x, title_y+230))
-    if current_time >= 75:
-        debug_txt = tiny_font.render(f"Loading data from audio_sync_data...", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x, title_y+260+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x, title_y+260))
-    if current_time >= 100:
-        debug_txt = tiny_font.render(f"Loadind sound_effect_data...", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x, title_y+290+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x, title_y+290))
-    if current_time >= 125:
-        debug_txt = tiny_font.render(f"Shift_Static_Position()", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x, title_y+320+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x, title_y+320))
-    if current_time >= 150:
-        debug_txt = tiny_font.render(f"    INSERT_BACK... OK", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x, title_y+350+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x, title_y+350))
-    if current_time >= 175:
-        debug_txt = tiny_font.render(f"Starting background loader thread LEFT...", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x, title_y+380+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x, title_y+380))
-    if current_time >= 200:
-        debug_txt = tiny_font.render(f"Starting background loader thread RIGHT...", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x, title_y+410+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x, title_y+410))
-    if current_time >= 225:
-        debug_txt = tiny_font.render(f"Starting background loader thread TRIUNE...", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x, title_y+440+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x, title_y+440))
-    if current_time >= 250:
-        debug_txt = tiny_font.render(f"=", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x, title_y+470+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x, title_y+470))
-    if current_time >= 275:
-        debug_txt = tiny_font.render(f"=", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x+10, title_y+470+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x+10, title_y+470))
-    if current_time >= 300:
-        debug_txt = tiny_font.render(f"=", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x+20, title_y+470+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x+20, title_y+470))
-    if current_time >= 350:
-        debug_txt = tiny_font.render(f" OK! LET'S GO!", True, MAGENTA) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x+30, title_y+470+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x+30, title_y+470))
-    if current_time >= 360:
-        debug_txt = tiny_font.render(f"=", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x+210, title_y+470+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x+210, title_y+470))
-    if current_time >= 365:
-        debug_txt = tiny_font.render(f"=", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x+220, title_y+470+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x+220, title_y+470))
-    if current_time >= 370:
-        debug_txt = tiny_font.render(f"=", True, (255, 255, 255)) 
-        if len(song_title_2) > 0:
-            surface.blit(debug_txt, (title_x+230, title_y+470+additional_y_offset))
-        else:
-            surface.blit(debug_txt, (title_x+230, title_y+470))
-
-def song_title_intro(ctx: moderngl.Context, screen_w, screen_h, audio_path, current_audio_file_idx=0, num_audio_files=0):
-    try:
-        intro_surface = pygame.Surface((screen_w, screen_h), flags=pygame.SRCALPHA)
-
-        #intro_prog, intro_vao = shader_manager.load_shadertoy(ctx, "shaders/music_video/v2/video_glitch_rgb_shift_1.txt")
-        intro_prog, intro_vao = shader_manager.load_shadertoy(ctx, "shaders/music_video/v2/analog_tv_simulation.txt")
-        #intro_prog, intro_vao = shader_manager.load_shadertoy(ctx, "shaders/music_video/v2/ ")
-
-        if 'iResolution' in intro_prog:
-            intro_prog['iResolution'].value = (screen_w, screen_h, 1.0)
-        if 'iChannel0' in intro_prog:
-            intro_prog['iChannel0'].value = 0
-
-        render_texture = ctx.texture((screen_w, screen_h), 4)
-        render_texture.swizzle = 'BGRA'
-        render_texture.use(location=0)
-
-        videopath_1 = "C:/1/grok-video_glitch_elara/bg_videos/bg_1.mp4"
-        videopath_2 = "C:/1/grok-video_glitch_elara/bg_videos/bg_2.mp4"
-
-        video_1 = FastVideoClip(videopath_1)
-        video_1_width, video_1_height = video_1.size
-        print(f"video_1_width: {video_1_width}, video_1_height: {video_1_height}")
-
-        video_2 = FastVideoClip(videopath_2)
-        video_2_width, video_2_height = video_2.size
-        print(f"video_1_width: {video_2_width}, video_2_height: {video_2_height}")
-
-        current_time_video_1 = 0
-        current_time_video_2 = 0
-
-        mask_base_folder = "C:/1/grok-video_glitch_elara/mask_layer_img"
-        mask_filepath = "loading_screen_console_layer_1440p.png"
-
-        mask_image = pygame.image.load(f"{mask_base_folder}/{mask_filepath}").convert_alpha()
-        mask_image = pygame.transform.scale(mask_image, (screen_w, screen_h))
-
-        current_time = 0
-        #large_font = pygame.font.SysFont("Hyper heliX", 120)
-        large_font = pygame.font.SysFont("Arial", 120)
-        small_font = pygame.font.SysFont("Arial", 50)
-        tiny_font  = pygame.font.SysFont("Arial", 25)
-        debug_font = pygame.font.SysFont("Arial", 24)
-
-        offset_1_y = 160
-        offset_1_x = 1300
-        title_1_x = (screen_w - offset_1_x) // 2
-        title_1_y = (screen_h - offset_1_y) // 2
-        title_1_y -= 200
-        print(f"title_1_x: {title_1_x}")
-        print(f"title_1_y: {title_1_y}")
-
-        offset_2_y = 400
-        offset_2_x = 1500
-        title_2_x = (screen_w - offset_2_x) // 2
-        title_2_y = (screen_h - offset_2_y) // 2
-        title_2_y -= 200
-        print(f"title_2_x: {title_2_x}")
-        print(f"title_2_y: {title_2_y}")
-
-        song_title = audio_path.split('/')[-1]
-        song_title = song_title.split('.wav')[0]
-        #song_title = "Testing Title"
-        print(f"song_title: {song_title}")
-
-        song_title_1 = ""
-        song_title_2 = ""
-
-        if len(song_title) > 35:
-            words = song_title.split(" ")
-            num_words = len(words)
-            middle = round(num_words / 2)
-            song_title_1_start = 0
-            song_title_1_end = middle
-            song_title_2_start = middle
-            song_title_2_end = num_words
-
-            print(f"num_words: {num_words}")
-            print(f"middle: {middle}")
-            print(f"song_title_1_start: {song_title_1_start}")
-            print(f"song_title_1_end: {song_title_1_end}")
-            print(f"song_title_2_start: {song_title_2_start}")
-            print(f"song_title_2_end: {song_title_2_end}")
-
-            for i in range(song_title_1_start, song_title_1_end):
-                song_title_1 += f"{words[i]} "
-
-            for i in range(song_title_2_start, song_title_2_end):
-                song_title_2 += f"{words[i]} "
-
-            print(f"song_title_1: {song_title_1}")
-            print(f"song_title_2: {song_title_2}")
-
-            title_x = title_2_x
-            title_y = title_2_y
-
-            title_x_additional = title_1_x
-            title_y_additional = title_1_y
-        else:
-            song_title_1 = song_title
-            title_x = title_2_x
-            title_y = title_2_y
-            title_x_additional = 0
-            title_y_additional = 0
-
-        executor = ThreadPoolExecutor(max_workers=4)
-        start_time = time.perf_counter()
-
-        clock = pygame.time.Clock()
-        running = True
-
-        while running:
-            current_perf_time = time.perf_counter()
-            current_pygame_time = current_perf_time - start_time
-
-            if int(current_time) == 400:
-                running = False
-
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
-                elif event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_ESCAPE:
-                        running = False
-
-            if running:
-                intro_surface.fill(BLACK)
-
-                futures = []
-                futures.append(executor.submit(process_intro_video, screen_w, screen_h, video_1, current_time_video_1, (0, 0)))
-                futures.append(executor.submit(process_intro_video, screen_w, screen_h, video_2, current_time_video_2, (0, 0)))
-
-                for i, future in enumerate(as_completed(futures)):
-                    try:
-                        frame_surface, position = future.result()
-                        if frame_surface is not None:
-                            if i == 1: frame_surface.set_alpha(128) 
-                            intro_surface.blit(frame_surface, position)
-                    except Exception as e:
-                        print(f"Error in rendering thread: {e}")
-
-                if current_time_video_1 < video_1.duration:
-                    current_time_video_1 += (1 / video_1.fps)
-
-                if current_time_video_2 < video_2.duration:
-                    current_time_video_2 += (1 / video_2.fps)
-
-                render_title_intro(intro_surface, current_time, mask_image, \
-                                   current_audio_file_idx, num_audio_files, \
-                                   song_title_1, song_title_2, title_x, title_y, \
-                                   title_x_additional, title_y_additional, \
-                                   large_font, small_font, tiny_font, debug_font)
-
-                if 'iTime' in intro_prog: 
-                    intro_prog['iTime'].value = current_pygame_time
-
-                #render_texture.write(intro_surface.get_view('1'))
-                flipped_surface = pygame.transform.flip(intro_surface, False, True)
-                render_texture.write(flipped_surface.get_view('1'))
-                intro_vao.render(moderngl.TRIANGLE_STRIP)
-
-                #screen.blit(intro_surface, (0, 0))
-
-                #fps = "FPS: {:.2f}".format(clock.get_fps())
-                #fps_text = debug_font.render(f"{fps}", True, (255, 255, 255))
-                #screen.blit(fps_text, (10, 10))
-
-                pygame.display.flip()
-                current_time += 1
-
-            clock.tick(60)
-
-        safe_close_clip(video_1)
-        safe_close_clip(video_2)
-
-        intro_prog.release()
-        intro_vao.release()
-
-    except Exception as e:
-        print(f"An error occurred: {e}")
 
 def render_text_vertical(surface, text_string, size, x, y, angle):
     try:
