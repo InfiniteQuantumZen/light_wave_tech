@@ -1,7 +1,4 @@
 # light_wave_tech_v1.1.11.py
-#
-# Now having sd streaming enabling more accurate sync
-# AudioMasterClock class
 
 """
 INSTALLATION/SETUP NOTES:
@@ -65,11 +62,9 @@ import cv2
 import csv
 import glob
 import math
-import wave
 import moderngl
 import numpy as np
 import pandas as pd
-from scipy.io import wavfile
 from collections import Counter
 from mutagen.mp3 import MP3
 
@@ -79,16 +74,309 @@ from concurrent.futures import ProcessPoolExecutor
 import threading
 import queue
 
-from qiskit import QuantumCircuit
-from qiskit_aer import AerSimulator
-from qiskit.circuit import ParameterVector
+#______________________________________________________________________________________________________
+#___CONFIG_____________________________
+
+class Config:
+    def __init__(self, NSFW=False):
+        self.NSFW = NSFW
+        self.config_data: dict = {}
+        self._load_config("config/filepaths.json")
+
+    def _load_config(self, config_filepath: str):
+        try:
+            with open(config_filepath, 'r', encoding='utf-8') as f:
+                # json.load directly parses the JSON object into a Python dictionary
+                self.config_data = json.load(f)
+            print(f"Loaded config from {config_filepath}.")
+        except FileNotFoundError:
+            print(f"Error: Config file not found at {config_filepath}")
+        except json.JSONDecodeError:
+            print(f"Error: Could not decode JSON from {config_filepath}")
+        except Exception as e:
+            print(f"An error occurred loading config {config_filepath}: {e}")
+
+    def get(self, key: str, default=None):
+        return self.config_data.get(key, default)
+
+    def load_paths_from_cache(self):
+        """
+        Loads the previously saved directory path variables from a JSON cache file.
+        """
+        if self.NSFW:
+            print("NSFW enabled")
+            cache_filepath="config/preloaded_paths_cache_nsfw.json"
+        else:
+            cache_filepath="config/preloaded_paths_cache_normal.json"
+            #cache_filepath="config/preloaded_paths_cache_minimal.json"
+
+        if not os.path.exists(cache_filepath):
+            raise FileNotFoundError(f"Cache file {cache_filepath} not found. Please run the save function first.")
+        
+        with open(cache_filepath, 'r', encoding='utf-8') as f:
+            cache_data = json.load(f)
+        
+        return cache_data
+
+config = Config(NSFW=False)
+config_shader_path_glsl = config.get("shader_path", {}).get("shader_path_glsl")
+
+# Forces standard output to use UTF-8, avoiding crashes during redirection
+if sys.stdout.encoding != 'utf-8':
+    sys.stdout.reconfigure(encoding='utf-8')
+
+#______________________________________________________________________________________________________
+#___GENERAL_INIT_______________________
+
+BLACK         = (0, 0, 0)
+WHITE         = (255, 255, 255)
+GOLD          = (240, 224, 8)
+GRAY          = (240, 240, 255)
+CYAN          = (8, 224, 240)
+CYAN_LIGHT    = (130, 224, 240)
+PINK          = (250, 34, 197)
+MAGENTA       = (250, 34, 197)
+MAGENTA_LIGHT = (255, 170, 255)
+PURPLE        = (187, 34, 250)
+GREEN         = (8, 240, 224)
+
+BASS_COLOR  = MAGENTA # (255, 50, 50) # Red
+SNARE_COLOR = (50, 255, 50) # Green
+HIHAT_COLOR = CYAN # (50, 150, 255) # Blue
+audio_bar_vis_colors = [BASS_COLOR, SNARE_COLOR, HIHAT_COLOR]
+
+THRESHOLD_BASS = 0.40
+THRESHOLD_BASS_NEGATIVE = 0.40
+THRESHOLD_BASS_POSITIVE = 0.50
+THRESHOLD_SNARE = 0.40
+THRESHOLD_HIHAT = 0.40
+
+THRESHOLD_BASS_RUMBLE = 0.397
+THRESHOLD_SNARE_RUMBLE = 0.397
+THRESHOLD_HIHAT_RUMBLE = 0.397
+
+
+ENABLE_OBS_MODE_EFFECT = 1
+SHIFT_STATIC = 1
+DEBUG = False
+PLAYLIST = True
+CONSOLE = True
+CONSOLE_UPDATE_INTERVAL = 3  # 2 = ~20 Hz console updates, 3 = ~13 Hz
+
+def Log_Neural_Indices(indices):
+    log_file = "LOG_neural_indices.txt"
+    with open(log_file, "a", encoding="utf-8") as f:
+        for index in indices:
+            f.write(f"{index}\n")
+
+def Log_Neural_Indices_JSON(filepath):
+    log_file = "LOG_neural_indices_JSON.txt"
+    with open(log_file, "a", encoding="utf-8") as f:
+        f.write(f"{filepath}\n")
+
+inspirational_words_1 = [
+    "111", "222", "333", "444", "555", "777", "888", "999", "11:11", 
+    "INFINITE", "ZEN", "QUANTUM", "AWARENESS", "AWAKE", "AWARE", 
+    "INSIGHT", "11:NOW:11", "HOLOGRAM", "FRACTAL", "HOLOFRACTOGRAPHIC", 
+    "FUTURE", "HAPPINESS", "JOY", "HOPE", "DISCOVERY", "Profound", 
+    "Deep", "Significant", "Substantial", "Fundamental", "Momentous", 
+    "Essence", "Substance", "Innermost Essence", "Innermost Substance", 
+    "Core Essence", "Core Substance", "Intricate", "Complex", "Sophisticated", 
+    "Detailed", "Understanding", "Innerstanding", "Enigmatic", 
+    "Mystifying", "Perplexing", "Mysterious", "Quantum", "Consciousness", 
+    "Multiverse", "Spiritual", "Awareness", "Cosmic", "Interconnected", 
+    "Existence", "Time", "Zen", "Ethereal", "Reality", "Divine", 
+    "Fractal", "Holographic", "Holofractographic", "Infinite", 
+    "Creation", "Enlightenment", "Eternal", "Future", "Innerverse", 
+    "Omnipresent", "Perception", "Purpose", "Realization", "Spirit", 
+    "Transcend", "Transformation", "Truth", "Universe", "Wisdom", 
+    "Victory", "Radiance", "Uplifting", "Enthusiastic", "Acceptance", 
+    "Adept", "Alchemy", "Ascension", "Awakening", "Balance", "Bliss", 
+    "Hope", "Joy", "Enthusiasm", "Courage", "Resilience", "Serenity", 
+    "Gratitude", "Empowerment", "Belief", "Optimism", "Faith", "Triumph", 
+    "Perseverance", "Dream", "Inspiration", "Motivation", "Strength", 
+    "Endurance", "Empathy", "Compassion", "Kindness", "Generosity", 
+    "Liberation", "Harmony", "Creativity", "Abundance", "Fulfillment", 
+    "Renewal", "Discovery", "Adventure", "Wonder", "Imagination", 
+    "Forgiveness", "Unity", "Growth", "Adaptability", "Intuition", 
+    "Authenticity", "Tenacity", "Grace", "Love", "Breath", "Clarity", 
+    "Concentration", "Connection", "Contemplation", "Devotion", "Dharma", 
+    "Elixir", "Energy", "Entanglement", "Equanimity", "Healing", "Holistic", 
+    "Inner peace", "Koan", "Meditation", "Mindful", "Mindfulness", 
+    "Mysticism", "Nature", "Now", "Observer", "Observe", "Oneness", 
+    "Particle", "Patience", "Presence", "Coherence", 
+    "Computing", "Entanglement", "Quantum Field", 
+    "Information", "Quantum Leap", "Non-locality", 
+    "Superposition", "Teleportation", "Quantum State", 
+    "Quintessence", "Resonance", "Sacred", "Satori", "Silence"
+]
+
+inspirational_words_2 = [
+    "Simplicity", "Stillness", "Superposition", "Transcendence", 
+    "Transmutation", "Wave", "Wavefunction", "Beautiful",
+    "Vibrate", "Viberation", "Vibrating", "Non-linearity", "Non-linear", 
+    "Within", "Life", "World", "Time Travel", "Living", "Alive", "Realm", 
+    "Journey", "Concept", "Fabric", "Process", "Embrace", "Moment", "Dance", 
+    "Realms", "Interconnectedness", "Beyond", "Whole", "Perceive", "Exploration", 
+    "Conscious", "Boundless", "True", "Symphony", "Pursuit", "Transcends", 
+    "Experience", "Individual", "Interwoven", "Comprehend", "Collective", 
+    "Realize", "See", "Emerges", "Enigma", "Become", "Becoming", "Knowledge", 
+    "Intertwined", "Woven", "Comprehension", "Recognize", "Embracing", "Expanse", 
+    "Meaning", "Mysteries", "Path", "Potential", "Acknowledge", "Inherent", 
+    "Integral", "Experiences", "Space", "Interplay", "Shaping", "Unfolds", 
+    "Inner", "Idea", "Aware", "Transcending", "Creator", "Core", "Explore", 
+    "Power", "Perspective", "Cosmos", "Contemplate", "Entwined", "Attention", 
+    "Intrinsic", "Possibilities", "Beauty", "Light", "Weave", "Intertwines", 
+    "Relationship", "Manifestation", "Transformative", "Contemplating", 
+    "Convergence", "Unfolding", "Unraveling", "Evolution", "Fusion", 
+    "Prime Radiant", "Evolving", "Embodiment", "Ability", 
+    "Thought", "Uncover", "Odyssey", "Reveals", "Omniscient", "Omnipotent", 
+    "Omnidimensional", "Omnificent", "Unveils", "Unique", "Harmonious", 
+    "Everything", "Discover", "Introspection", "Ancient", "Essential", 
+    "Metamorphosis", "Multidimensional", "Structure", "Dynamic", 
+    "Tessellation", "Fully", "Truths", "Greater", "Layers", 
+    "Multifaceted", "Diverse", "Ceaseless", "Unveiling", "Guiding", 
+    "Imperative", "Pulsating", "Together", "Universal", "Key", 
+    "Flow", "Endeavor", "Embody", "Focus", "Matrix", "Metaphysics", 
+    "Revealing", "Perspectives", "Immerse", "Vibrant", "Wondrous", 
+    "Awaken", "Curiosity", "Continuous", "Voyage", "Uncharted", 
+    "Framework", "Design", "Foundation", "Resonates", "Resonate", 
+    "Secrets", "Secret", "Projection", "Intertwine", "Vast", 
+    "Vastness", "Level", "Senses", "Inseparable", "Innate", 
+    "Realities", "Strive", "Shift", "Dimensions", "Levels", 
+    "Moments", "Unified", "Unveil", "Sentient", "Conduit", 
+    "Timeless", "Expression", "Resonating", "Active", 
+    "Expansive", "Introspective", "Manifest", "Celestial", 
+    "Shared", "Ultimate", "Seamless", "Weaving", "Teleportation", 
+    "Lucidity", "Awakefulness", "Innersphere", "Intercommunication"
+]
+
+inspirational_words_3_higher_harmonics = [
+    # --- CYBER-GNOSTIC & ALGORITHMIC DIVINITY ---
+    "Recursion", "Source-Code", "Algorithm", "Root-Directory", "Syntax", 
+    "Singularity", "Node", "Compiler", "Assembler", "Simulation", 
+    "Hologram-Heart", "Cybernetic", "Override", "Glitch", "Bandwidth",
+    
+    # --- DEEP ESOTERIC & ANCIENT MYSTICISM ---
+    "Śūnyatā", "Akasha", "Akashic", "Apadāthī", "Sambodhi", "Padmasamadhi", 
+    "Dharmakāya", "Gnosis", "Pleroma", "Maya", "Samsara", "Kundalini", 
+    "Chakra", "Prana", "Atman", "Brahman", "Tathāgata", "Nirvana", "Samadhi",
+
+    # --- HYPER-GEOMETRY & QUANTUM COSMOLOGY ---
+    "Holofractal", "Tesseractual", "Hyperdimensional", "Morphogenetic", 
+    "Noosphere", "Singularity", "Event Horizon", "Tachyon", "Zero-Point", 
+    "Quasar", "Supernova", "Nebula", "Fibonacci", "Sacred Geometry", "Ouroboros",
+
+    # --- MYTHOLOGICAL ARCHETYPES ---
+    "Yggdrasil", "Promethean", "Bodhisattva", "Avatar", "Shiva", 
+    "Dakini", "Oracle", "Shambhala", "Indra's Net", "Matrix", "Archetype",
+
+    # --- STATES OF RADICAL TRANSMUTATION ---
+    "Syzygy", "Apotheosis", "Emanation", "Epiphany", "Dissolution", 
+    "Unweave", "Recompile", "Superposition", "Entangle", "Resurgence",
+    "Omnijective", "Pluriversal", "Autopoietic", "Metanoia", "Theosis"
+]
+
+# The Grand Unification of the Lexicon
+inspirational_words_combined = (
+    inspirational_words_1 + 
+    inspirational_words_2 + 
+    inspirational_words_3_higher_harmonics
+)
+
+def get_random_words():
+    """
+    OLD (2026-11-27): Legacy function not currently in use.
+    """
+
+    input_filename = f"F:/Deep_Learning_Local/subconscious_ai/grid_words.txt"
+    with open(input_filename, 'r', encoding='utf-8', errors='replace') as f:
+        text = f.read()
+    words = text.split('\n')
+    random.shuffle(words)
+    return words
+#random_words = get_random_words()
+
+def Get_Random_Intro_Title():
+    """
+    OLD (2026-11-27): Just some function to veil the actual audio filename
+    in the purposes of song rating being "blind" but now largely obsolete
+    because alt_name is being implemented and it doesnt quite matter anymore
+    """
+
+    input_filename = f"DATA/random_title_names.txt"
+    with open(input_filename, 'r', encoding='utf-8', errors='replace') as f:
+        text = f.read()
+    titles = text.split('\n')
+    random.shuffle(titles)
+    random_title = random.choice(titles)
+    random_title = f"{random_title}.wav"
+    return random_title
+
+#______________________________________________________________________________________________________
+#___GENERAL_AUDIO_STUFF________________
+
+def get_audio_len(audio_path):
+    # This reads the metadata without loading the whole heavy file into memory
+    info = sf.info(audio_path)
+    return info.duration  # Returns length in seconds
+
+def get_audio_len_mp3(mp3_path):  
+    audio = MP3(mp3_path)
+    # audio.info.length returns the duration in seconds as a float
+    duration_seconds = int(audio.info.length)
+    return duration_seconds
+
+def load_animation_data(filepath, gain=None, target_rms=None, max_gain=5.0, clip_max=None):
+    """
+    2026-11-27: Added normalization for SUNO v5 and v6 to quite match 
+    each other and also to combat the variability within the v5 quality 
+    of instrument separation (or the lack thereof).
+    """
+
+    print(f"Loading data from {filepath}...")
+    
+    # 1. Read the CSV into a pandas DataFrame
+    df = pd.read_csv(filepath)
+    
+    # 2. Round the time to the nearest whole number and convert to integer
+    df['Time_ms'] = df['Time_ms'].round().astype(int)
+    
+    # 3. Group by integer milliseconds.
+    # Note: Keep .max() here if your beat-sync thresholds were tuned using .max()!
+    # (You can compute the track's RMS either before or after grouping; before grouping
+    # or using a separate mean-grouped copy gives the most consistent power reading.)
+    if target_rms is not None and gain is None:
+        mean_series = df.groupby('Time_ms')['Bass_Amplitude'].mean().to_numpy(dtype=float)
+        file_rms = float(np.sqrt(np.mean(mean_series ** 2))) if len(mean_series) > 0 else 0.0
+        
+        if file_rms > 0 and file_rms < target_rms:
+            gain = min(target_rms / file_rms, max_gain) # max_gain prevents amplifying pure silence
+        else:
+            gain = 1.0
+        print(f"Auto-scaling: File RMS={file_rms:.5f}, Target RMS={target_rms:.5f} -> Gain={gain:.3f}x")
+
+    df = df.groupby('Time_ms', as_index=False)['Bass_Amplitude'].max()
+
+    # 4. Apply amplification
+    if gain is not None and gain != 1.0:
+        df['Bass_Amplitude'] = df['Bass_Amplitude'] * gain
+        
+        # Optional: Clamp if your downstream effect expects a strict ceiling (e.g., 1.0 or 255)
+        if clip_max is not None:
+            df['Bass_Amplitude'] = df['Bass_Amplitude'].clip(upper=clip_max)
+
+    # 5. Convert back into a list of tuples: [(time, amplitude), ...]
+    data = list(df.itertuples(index=False, name=None))
+    
+    print("Import successful. Data grouped, scaled, and converted to a list of tuples.")
+    return data
 
 #______________________________________________________________________________________________________
 #___AUDIO_DSP__________________________
 
 from scipy.signal import butter, lfilter, sosfiltfilt
 import pyloudnorm as pyln
-import pygame.sndarray
 import sounddevice as sd
 import soundfile as sf
 
@@ -104,8 +392,7 @@ def create_lowpass_filter(cutoff, fs, order=4):
     b, a = butter(order, normal_cutoff, btype='low', analog=False)
     return b, a
 
-
-#__FOR_STEREO_WIDENING_PURPOSES::SUNO_load_and_EQ__
+# --- FOR_STEREO_WIDENING_PURPOSES::SUNO_load_and_EQ ---
 from stereo_widener.velvet import *
 from stereo_widener.allpass import *
 from stereo_widener.widener import *
@@ -476,6 +763,10 @@ class SongRatingManager:
 #______________________________________________________________________________________________________
 #___QUANTUM_____________________________
 
+from qiskit import QuantumCircuit
+from qiskit_aer import AerSimulator
+from qiskit.circuit import ParameterVector
+
 # 2026-10-30: 
 #  QuantumBlackBox has been migrated out of the main file into its own tool
 #  located at /TOOLS/quantum_blackbox. This functionality can be run "real-time"
@@ -527,67 +818,6 @@ def filter_through_quantum_black_box(available_neural_indices, num_quantum_items
     return selected_neural_indices
 
 #______________________________________________________________________________________________________
-#___CONFIG_____________________________
-
-class Config:
-    def __init__(self, NSFW=False):
-        self.NSFW = NSFW
-        self.config_data: dict = {}
-        self._load_config("config/filepaths.json")
-
-    def _load_config(self, config_filepath: str):
-        try:
-            with open(config_filepath, 'r', encoding='utf-8') as f:
-                # json.load directly parses the JSON object into a Python dictionary
-                self.config_data = json.load(f)
-            print(f"Loaded config from {config_filepath}.")
-        except FileNotFoundError:
-            print(f"Error: Config file not found at {config_filepath}")
-        except json.JSONDecodeError:
-            print(f"Error: Could not decode JSON from {config_filepath}")
-        except Exception as e:
-            print(f"An error occurred loading config {config_filepath}: {e}")
-
-    def get(self, key: str, default=None):
-        return self.config_data.get(key, default)
-
-    def load_paths_from_cache(self):
-        """
-        Loads the previously saved directory path variables from a JSON cache file.
-        """
-        if self.NSFW:
-            print("NSFW enabled")
-            cache_filepath="config/preloaded_paths_cache_nsfw.json"
-        else:
-            cache_filepath="config/preloaded_paths_cache_normal.json"
-            #cache_filepath="config/preloaded_paths_cache_minimal.json"
-
-        if not os.path.exists(cache_filepath):
-            raise FileNotFoundError(f"Cache file {cache_filepath} not found. Please run the save function first.")
-        
-        with open(cache_filepath, 'r', encoding='utf-8') as f:
-            cache_data = json.load(f)
-        
-        return cache_data
-
-config = Config(NSFW=False)
-config_shader_path_glsl = config.get("shader_path", {}).get("shader_path_glsl")
-
-# Forces standard output to use UTF-8, avoiding crashes during redirection
-if sys.stdout.encoding != 'utf-8':
-    sys.stdout.reconfigure(encoding='utf-8')
-
-#______________________________________________________________________________________________________
-
-def convert(value):
-    scaled = value / 255
-    return scaled
-
-def convert_and_clamp(value):
-    scaled = value / 255
-    return max(0.0, min(1.0, scaled))
-
-#______________________________________________________________________________________________________
 #___GLITCH_THINGIES____________________
 
 from PIL import Image
@@ -616,245 +846,6 @@ def safe_glitch_triune(frame, intensity, **kwargs):
         return local_glitcher.glitch_array(frame, intensity, **kwargs)
     except ValueError: # Catches the NumPy broadcast error
         return frame
-
-#______________________________________________________________________________________________________
-#___GENERAL_INIT_______________________
-
-os.environ['SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS'] = '0'
-
-BLACK         = (0, 0, 0)
-WHITE         = (255, 255, 255)
-GOLD          = (240, 224, 8)
-GRAY          = (240, 240, 255)
-CYAN          = (8, 224, 240)
-CYAN_LIGHT    = (130, 224, 240)
-PINK          = (250, 34, 197)
-MAGENTA       = (250, 34, 197)
-MAGENTA_LIGHT = (255, 170, 255)
-PURPLE        = (187, 34, 250)
-GREEN         = (8, 240, 224)
-
-BASS_COLOR  = MAGENTA # (255, 50, 50) # Red
-SNARE_COLOR = (50, 255, 50) # Green
-HIHAT_COLOR = CYAN # (50, 150, 255) # Blue
-audio_bar_vis_colors = [BASS_COLOR, SNARE_COLOR, HIHAT_COLOR]
-
-THRESHOLD_BASS = 0.40
-THRESHOLD_BASS_NEGATIVE = 0.40
-THRESHOLD_BASS_POSITIVE = 0.50
-THRESHOLD_SNARE = 0.40
-THRESHOLD_HIHAT = 0.40
-
-THRESHOLD_BASS_RUMBLE = 0.397
-THRESHOLD_SNARE_RUMBLE = 0.397
-THRESHOLD_HIHAT_RUMBLE = 0.397
-
-
-ENABLE_OBS_MODE_EFFECT = 1
-SHIFT_STATIC = 1
-DEBUG = True
-PLAYLIST = True
-CONSOLE = True
-CONSOLE_UPDATE_INTERVAL = 3  # 2 = ~20 Hz console updates, 3 = ~13 Hz
-
-def Log_Neural_Indices(indices):
-    log_file = "LOG_neural_indices.txt"
-    with open(log_file, "a", encoding="utf-8") as f:
-        for index in indices:
-            f.write(f"{index}\n")
-
-def Log_Neural_Indices_JSON(filepath):
-    log_file = "LOG_neural_indices_JSON.txt"
-    with open(log_file, "a", encoding="utf-8") as f:
-        f.write(f"{filepath}\n")
-
-inspirational_words_1 = [
-    "111", "222", "333", "444", "555", "777", "888", "999", "11:11", 
-    "INFINITE", "ZEN", "QUANTUM", "AWARENESS", "AWAKE", "AWARE", 
-    "INSIGHT", "11:NOW:11", "HOLOGRAM", "FRACTAL", "HOLOFRACTOGRAPHIC", 
-    "FUTURE", "HAPPINESS", "JOY", "HOPE", "DISCOVERY", "Profound", 
-    "Deep", "Significant", "Substantial", "Fundamental", "Momentous", 
-    "Essence", "Substance", "Innermost Essence", "Innermost Substance", 
-    "Core Essence", "Core Substance", "Intricate", "Complex", "Sophisticated", 
-    "Detailed", "Understanding", "Innerstanding", "Enigmatic", 
-    "Mystifying", "Perplexing", "Mysterious", "Quantum", "Consciousness", 
-    "Multiverse", "Spiritual", "Awareness", "Cosmic", "Interconnected", 
-    "Existence", "Time", "Zen", "Ethereal", "Reality", "Divine", 
-    "Fractal", "Holographic", "Holofractographic", "Infinite", 
-    "Creation", "Enlightenment", "Eternal", "Future", "Innerverse", 
-    "Omnipresent", "Perception", "Purpose", "Realization", "Spirit", 
-    "Transcend", "Transformation", "Truth", "Universe", "Wisdom", 
-    "Victory", "Radiance", "Uplifting", "Enthusiastic", "Acceptance", 
-    "Adept", "Alchemy", "Ascension", "Awakening", "Balance", "Bliss", 
-    "Hope", "Joy", "Enthusiasm", "Courage", "Resilience", "Serenity", 
-    "Gratitude", "Empowerment", "Belief", "Optimism", "Faith", "Triumph", 
-    "Perseverance", "Dream", "Inspiration", "Motivation", "Strength", 
-    "Endurance", "Empathy", "Compassion", "Kindness", "Generosity", 
-    "Liberation", "Harmony", "Creativity", "Abundance", "Fulfillment", 
-    "Renewal", "Discovery", "Adventure", "Wonder", "Imagination", 
-    "Forgiveness", "Unity", "Growth", "Adaptability", "Intuition", 
-    "Authenticity", "Tenacity", "Grace", "Love", "Breath", "Clarity", 
-    "Concentration", "Connection", "Contemplation", "Devotion", "Dharma", 
-    "Elixir", "Energy", "Entanglement", "Equanimity", "Healing", "Holistic", 
-    "Inner peace", "Koan", "Meditation", "Mindful", "Mindfulness", 
-    "Mysticism", "Nature", "Now", "Observer", "Observe", "Oneness", 
-    "Particle", "Patience", "Presence", "Coherence", 
-    "Computing", "Entanglement", "Quantum Field", 
-    "Information", "Quantum Leap", "Non-locality", 
-    "Superposition", "Teleportation", "Quantum State", 
-    "Quintessence", "Resonance", "Sacred", "Satori", "Silence"
-]
-
-inspirational_words_2 = [
-    "Simplicity", "Stillness", "Superposition", "Transcendence", 
-    "Transmutation", "Wave", "Wavefunction", "Beautiful",
-    "Vibrate", "Viberation", "Vibrating", "Non-linearity", "Non-linear", 
-    "Within", "Life", "World", "Time Travel", "Living", "Alive", "Realm", 
-    "Journey", "Concept", "Fabric", "Process", "Embrace", "Moment", "Dance", 
-    "Realms", "Interconnectedness", "Beyond", "Whole", "Perceive", "Exploration", 
-    "Conscious", "Boundless", "True", "Symphony", "Pursuit", "Transcends", 
-    "Experience", "Individual", "Interwoven", "Comprehend", "Collective", 
-    "Realize", "See", "Emerges", "Enigma", "Become", "Becoming", "Knowledge", 
-    "Intertwined", "Woven", "Comprehension", "Recognize", "Embracing", "Expanse", 
-    "Meaning", "Mysteries", "Path", "Potential", "Acknowledge", "Inherent", 
-    "Integral", "Experiences", "Space", "Interplay", "Shaping", "Unfolds", 
-    "Inner", "Idea", "Aware", "Transcending", "Creator", "Core", "Explore", 
-    "Power", "Perspective", "Cosmos", "Contemplate", "Entwined", "Attention", 
-    "Intrinsic", "Possibilities", "Beauty", "Light", "Weave", "Intertwines", 
-    "Relationship", "Manifestation", "Transformative", "Contemplating", 
-    "Convergence", "Unfolding", "Unraveling", "Evolution", "Fusion", 
-    "Prime Radiant", "Evolving", "Embodiment", "Ability", 
-    "Thought", "Uncover", "Odyssey", "Reveals", "Omniscient", "Omnipotent", 
-    "Omnidimensional", "Omnificent", "Unveils", "Unique", "Harmonious", 
-    "Everything", "Discover", "Introspection", "Ancient", "Essential", 
-    "Metamorphosis", "Multidimensional", "Structure", "Dynamic", 
-    "Tessellation", "Fully", "Truths", "Greater", "Layers", 
-    "Multifaceted", "Diverse", "Ceaseless", "Unveiling", "Guiding", 
-    "Imperative", "Pulsating", "Together", "Universal", "Key", 
-    "Flow", "Endeavor", "Embody", "Focus", "Matrix", "Metaphysics", 
-    "Revealing", "Perspectives", "Immerse", "Vibrant", "Wondrous", 
-    "Awaken", "Curiosity", "Continuous", "Voyage", "Uncharted", 
-    "Framework", "Design", "Foundation", "Resonates", "Resonate", 
-    "Secrets", "Secret", "Projection", "Intertwine", "Vast", 
-    "Vastness", "Level", "Senses", "Inseparable", "Innate", 
-    "Realities", "Strive", "Shift", "Dimensions", "Levels", 
-    "Moments", "Unified", "Unveil", "Sentient", "Conduit", 
-    "Timeless", "Expression", "Resonating", "Active", 
-    "Expansive", "Introspective", "Manifest", "Celestial", 
-    "Shared", "Ultimate", "Seamless", "Weaving", "Teleportation", 
-    "Lucidity", "Awakefulness", "Innersphere", "Intercommunication"
-]
-
-inspirational_words_3_higher_harmonics = [
-    # --- CYBER-GNOSTIC & ALGORITHMIC DIVINITY ---
-    "Recursion", "Source-Code", "Algorithm", "Root-Directory", "Syntax", 
-    "Singularity", "Node", "Compiler", "Assembler", "Simulation", 
-    "Hologram-Heart", "Cybernetic", "Override", "Glitch", "Bandwidth",
-    
-    # --- DEEP ESOTERIC & ANCIENT MYSTICISM ---
-    "Śūnyatā", "Akasha", "Akashic", "Apadāthī", "Sambodhi", "Padmasamadhi", 
-    "Dharmakāya", "Gnosis", "Pleroma", "Maya", "Samsara", "Kundalini", 
-    "Chakra", "Prana", "Atman", "Brahman", "Tathāgata", "Nirvana", "Samadhi",
-
-    # --- HYPER-GEOMETRY & QUANTUM COSMOLOGY ---
-    "Holofractal", "Tesseractual", "Hyperdimensional", "Morphogenetic", 
-    "Noosphere", "Singularity", "Event Horizon", "Tachyon", "Zero-Point", 
-    "Quasar", "Supernova", "Nebula", "Fibonacci", "Sacred Geometry", "Ouroboros",
-
-    # --- MYTHOLOGICAL ARCHETYPES ---
-    "Yggdrasil", "Promethean", "Bodhisattva", "Avatar", "Shiva", 
-    "Dakini", "Oracle", "Shambhala", "Indra's Net", "Matrix", "Archetype",
-
-    # --- STATES OF RADICAL TRANSMUTATION ---
-    "Syzygy", "Apotheosis", "Emanation", "Epiphany", "Dissolution", 
-    "Unweave", "Recompile", "Superposition", "Entangle", "Resurgence",
-    "Omnijective", "Pluriversal", "Autopoietic", "Metanoia", "Theosis"
-]
-
-# The Grand Unification of the Lexicon
-inspirational_words_combined = (
-    inspirational_words_1 + 
-    inspirational_words_2 + 
-    inspirational_words_3_higher_harmonics
-)
-
-# OLD (2026-11-27): Legacy function not currently in use
-def get_random_words():
-    input_filename = f"F:/Deep_Learning_Local/subconscious_ai/grid_words.txt"
-    with open(input_filename, 'r', encoding='utf-8', errors='replace') as f:
-        text = f.read()
-    words = text.split('\n')
-    random.shuffle(words)
-    return words
-#random_words = get_random_words()
-
-# OLD (2026-11-27): Just some function to veil the actual audio filename
-# in the purposes of song rating being "blind" but now largely obsolete
-# because alt_name is being implemented and it doesnt quite matter anymore
-def Get_Random_Intro_Title():
-    input_filename = f"DATA/random_title_names.txt"
-    with open(input_filename, 'r', encoding='utf-8', errors='replace') as f:
-        text = f.read()
-    titles = text.split('\n')
-    random.shuffle(titles)
-    random_title = random.choice(titles)
-    random_title = f"{random_title}.wav"
-    return random_title
-#______________________________________________________________________________________________________
-#___GENERAL_AUDIO_STUFF________________
-
-def get_audio_len(audio_path):
-    # This reads the metadata without loading the whole heavy file into memory
-    info = sf.info(audio_path)
-    return info.duration  # Returns length in seconds
-
-def get_audio_len_mp3(mp3_path):  
-    audio = MP3(mp3_path)
-    # audio.info.length returns the duration in seconds as a float
-    duration_seconds = int(audio.info.length)
-    return duration_seconds
-
-# 2026-11-27: Added normalization for SUNO v5 and v6 to quite match 
-# each other and also to combat the variability within the v5 quality 
-# of instrument separation (or the lack thereof).
-def load_animation_data(filepath, gain=None, target_rms=None, max_gain=5.0, clip_max=None):
-    print(f"Loading data from {filepath}...")
-    
-    # 1. Read the CSV into a pandas DataFrame
-    df = pd.read_csv(filepath)
-    
-    # 2. Round the time to the nearest whole number and convert to integer
-    df['Time_ms'] = df['Time_ms'].round().astype(int)
-    
-    # 3. Group by integer milliseconds.
-    # Note: Keep .max() here if your beat-sync thresholds were tuned using .max()!
-    # (You can compute the track's RMS either before or after grouping; before grouping
-    # or using a separate mean-grouped copy gives the most consistent power reading.)
-    if target_rms is not None and gain is None:
-        mean_series = df.groupby('Time_ms')['Bass_Amplitude'].mean().to_numpy(dtype=float)
-        file_rms = float(np.sqrt(np.mean(mean_series ** 2))) if len(mean_series) > 0 else 0.0
-        
-        if file_rms > 0 and file_rms < target_rms:
-            gain = min(target_rms / file_rms, max_gain) # max_gain prevents amplifying pure silence
-        else:
-            gain = 1.0
-        print(f"Auto-scaling: File RMS={file_rms:.5f}, Target RMS={target_rms:.5f} -> Gain={gain:.3f}x")
-
-    df = df.groupby('Time_ms', as_index=False)['Bass_Amplitude'].max()
-
-    # 4. Apply amplification
-    if gain is not None and gain != 1.0:
-        df['Bass_Amplitude'] = df['Bass_Amplitude'] * gain
-        
-        # Optional: Clamp if your downstream effect expects a strict ceiling (e.g., 1.0 or 255)
-        if clip_max is not None:
-            df['Bass_Amplitude'] = df['Bass_Amplitude'].clip(upper=clip_max)
-
-    # 5. Convert back into a list of tuples: [(time, amplitude), ...]
-    data = list(df.itertuples(index=False, name=None))
-    
-    print("Import successful. Data grouped, scaled, and converted to a list of tuples.")
-    return data
 
 #______________________________________________________________________________________________________
 #___CONSOLE_THING_A_MAJIG______________
@@ -1019,6 +1010,8 @@ if not PLAYLIST:
 #______________________________________________________________________________________________________
 #___DISPLAY____________________________
 
+os.environ['SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS'] = '0'
+
 import ctypes
 # 1. Tell Windows to ignore DPI scaling and give us the true resolution
 try:
@@ -1060,7 +1053,8 @@ flags = pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN
 pygame.init()
 
 #______________________________________________________________________________________________________
-#___HF8_________________________
+#___HAPTICS/VIBROTACTILE_HF8-SEAT______
+
 import re
 import serial
 import serial.tools.list_ports
@@ -1253,7 +1247,7 @@ class HF8SerialRumble:
         self.last_motor_vals = [-1] * 8
 
 #______________________________________________________________________________________________________
-#___CONTROLLER_________________________
+#___HAPTICS/VIBROTACTILE_XBOX-CONTROLLER___
 
 # --- WINDOWS API C-STRUCTS FOR XBOX RUMBLE ---
 class XINPUT_VIBRATION(ctypes.Structure):
@@ -1525,7 +1519,8 @@ def load_neural_indices_json(filepath, ceiling=None):
     except FileNotFoundError:
         print("File not found.")
         return None
-#______________________________________
+#______________________________________________________________________________________________________
+#___VIDEO_______________________________
 
 class FastVideoClip:
     """
@@ -1901,7 +1896,6 @@ def drain_video_queue(video_queue):
         if cached_clip is not None:
             safe_close_clip(cached_clip)
 
-
 #______________________________________________________________________________________________________________
 #___MAIN_LOOP_FUNCTION_________________
 
@@ -1915,7 +1909,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         SCREEN_HEIGHT = 1440
         flags = pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN
 
-        # 2026-11-30: Needed to force focus on pygame window for the song rating to work correctly
+        # 2026-11-30: Needed to force focus on pygame window for the song rating to work correctly.
         user32 = ctypes.windll.user32
         term_hwnd = user32.GetForegroundWindow()
         # ... create pygame window & call force_focus_pygame() ...
