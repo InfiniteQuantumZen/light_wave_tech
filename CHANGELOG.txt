@@ -12,6 +12,9 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+∎ 2026-12-02:
+- Added Virtual_Reality/2026-12-02_v2_research.md
+
 ∎ 2026-12-01: 
 - Optimizations, error correction, exception handling to the mainfile 32-bit..._tech_v1.1.11.py
 - Created light_wave_tech/Virtual_Reality for R&D purposes
