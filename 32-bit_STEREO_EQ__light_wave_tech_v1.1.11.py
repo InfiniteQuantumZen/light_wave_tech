@@ -652,7 +652,7 @@ THRESHOLD_HIHAT_RUMBLE = 0.397
 
 ENABLE_OBS_MODE_EFFECT = 1
 SHIFT_STATIC = 1
-DEBUG = False
+DEBUG = True
 PLAYLIST = True
 CONSOLE = True
 CONSOLE_UPDATE_INTERVAL = 3  # 2 = ~20 Hz console updates, 3 = ~13 Hz
@@ -2454,26 +2454,29 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         shader_cache = shader_manager.ShaderCache(main_ctx)
         
         if playlist_index >= 0:
-            random_timeline = random.randint(0, 6)
+            random_timeline = random.randint(0, 7)
             if random_timeline == 0:
                 timeline_json_filepath = "DATA/timelines/timeline_cyan_intro.json"
                 console_color_intro = CYAN_LIGHT
             elif random_timeline == 1:
+                timeline_json_filepath = "DATA/timelines/timeline_cyan_intro_v2.json"
+                console_color_intro = CYAN_LIGHT
+            elif random_timeline == 2:
                 timeline_json_filepath = "DATA/timelines/timeline_magenta_intro_v1.json"
                 console_color_intro = MAGENTA_LIGHT
-            elif random_timeline == 2:
+            elif random_timeline == 3:
                 timeline_json_filepath = "DATA/timelines/timeline_rainbow_1_intro_v1.json"
                 console_color_intro = MAGENTA_LIGHT
-            elif random_timeline == 3:
+            elif random_timeline == 4:
                 timeline_json_filepath = "DATA/timelines/timeline_rainbow_2_intro_v1.json"
                 console_color_intro = MAGENTA_LIGHT
-            elif random_timeline == 4:
+            elif random_timeline == 5:
                 timeline_json_filepath = "DATA/timelines/timeline_magenta_intro_v2.json"
                 console_color_intro = MAGENTA_LIGHT
-            elif random_timeline == 5:
+            elif random_timeline == 6:
                 timeline_json_filepath = "DATA/timelines/timeline_rainbow_1_intro_v2.json"
                 console_color_intro = MAGENTA_LIGHT
-            elif random_timeline == 6:
+            elif random_timeline == 7:
                 timeline_json_filepath = "DATA/timelines/timeline_rainbow_2_intro_v2.json"
                 console_color_intro = MAGENTA_LIGHT
         else:
@@ -2596,8 +2599,8 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
 #                audio_time_elapsed_rumble_hf8  = int((master_clock_cycle + 0.015) * 1000)
 
                 audio_time_elapsed = int((master_clock_cycle - AV_SYNC_OFFSET) * 1000)
-                audio_time_elapsed_rumble_xbox = int((master_clock_cycle + 0.025) * 1000)
-                audio_time_elapsed_rumble_hf8  = int((master_clock_cycle + 0.018) * 1000)
+                audio_time_elapsed_rumble_xbox = int((master_clock_cycle + 0.029) * 1000)
+                audio_time_elapsed_rumble_hf8  = int((master_clock_cycle + 0.019) * 1000)
 
 
                 # --- FIX: REMOVE PER-FRAME RANDOMIZATION ---
@@ -4122,7 +4125,7 @@ if __name__ == '__main__':
 # TRY rainbow vortex + zoom/rot
 
 
-    NUM_SESSIONS = 3
+    NUM_SESSIONS = 1
     #NUM_SESSIONS = 1
 
     session_precalc_data = []
