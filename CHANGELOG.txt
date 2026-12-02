@@ -19,6 +19,11 @@ ________________________________________________________________________________
   - light_wave_tech/Virtual_Reality/test_video_anything.py
   - light_wave_tech/Virtual_Reality/vr_desktop_phase2_depth_anything_v2.py
   - light_wave_tech/Virtual_Reality/vr_desktop_phase2_video_depth_anything_v2.py
+- Updated these via git commit cli: 
+  - DATA/timelines | total of 9 timeline variations
+  - DATA/shaders/music_video/v2 | total of 1037 files
+    but... due to the limitations of git: "we had to truncate this directory to 1,000 files. 
+     38 entries were omitted from the list. Latest commit info may be omitted."
 
 ∎ 2026-12-01: 
 - Optimizations, error correction, exception handling to the mainfile 32-bit..._tech_v1.1.11.py
