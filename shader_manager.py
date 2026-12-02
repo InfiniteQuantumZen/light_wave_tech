@@ -36,7 +36,8 @@ import pygame
 import datetime
 import moderngl
 import cv2
-from scipy.io import wavfile
+#from scipy.io import wavfile
+import soundfile as sf
 
 from pathlib import Path
 import random
@@ -341,11 +342,12 @@ class AudioTexture:
         self.ctx = ctx
         
         # Load the raw audio data
-        self.sample_rate, audio_data = wavfile.read(filepath)
+        # 2026-12-01 NOW OBSOLETE REMOVE SOMETIME self.sample_rate, audio_data = wavfile.read(filepath)
+        audio_data, self.sample_rate = sf.read(filepath, dtype='float32')
         
         # If stereo, convert to mono by averaging the two channels
         if len(audio_data.shape) > 1:
-            #self.audio_data = audio_data.mean(axis=1)
+            # 2026-12-01 NOW OBSOLETE REMOVE SOMETIME self.audio_data = audio_data.mean(axis=1)
             # Cast to float32 BEFORE averaging to cut system RAM usage in half
             self.audio_data = np.mean(audio_data.astype(np.float32), axis=1)
         else:
@@ -397,8 +399,8 @@ class AudioTexture:
         if len(chunk) < 1024:
             chunk = np.pad(chunk, (0, 1024 - len(chunk)))
             
-        # Normalize the chunk to -1.0 to 1.0 range (WAV files are usually 16-bit ints)
-        chunk = chunk / 32768.0        
+        # 2026-12-01 NOW OBSOLETE REMOVE SOMETIME Normalize the chunk to -1.0 to 1.0 range (WAV files are usually 16-bit ints)
+        # 2026-12-01 NOW OBSOLETE REMOVE SOMETIME chunk = chunk / 32768.0        
 
         # ----------------------------------------------------
         # ROW 1: WAVEFORM (Top row)
@@ -792,13 +794,39 @@ class ShaderTimelineManager:
             driver_count = sum(
                 1 for e in segment['events']
                 if "render_texture_plain_zoom_rotate_flash" in e["data"]["shader_effect_file"]
-                or "video_glitch_ripple" in e["data"]["shader_effect_file"]
-                or "video_glitch_matrix" in e["data"]["shader_effect_file"]
-                or "video_glitch_matrix_layered" in e["data"]["shader_effect_file"]
+                or "render_texture_plain_zoom_rotate_flash_circuitry" in e["data"]["shader_effect_file"]
+
                 or "video_play_normal" in e["data"]["shader_effect_file"]
+                or "video_dither" in e["data"]["shader_effect_file"]
+                or "video_glitch_ripple" in e["data"]["shader_effect_file"]
+                or "ephemeral_fx" in e["data"]["shader_effect_file"]
+
+                or "video_glitch_matrix" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_half_horiz" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_half_vert" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_layered" in e["data"]["shader_effect_file"]
+
+                or "video_glitch_matrix_magenta" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_magenta_half_horiz" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_magenta_half_vert" in e["data"]["shader_effect_file"]
+
+                or "video_glitch_matrix_magenta_layered" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_magenta_layered_half_horiz" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_magenta_layered_half_vert" in e["data"]["shader_effect_file"]
+
+                or "video_flownoise" in e["data"]["shader_effect_file"]
+                or "video_flownoise_half_horiz" in e["data"]["shader_effect_file"]
+                or "video_flownoise_half_vert" in e["data"]["shader_effect_file"]
+                or "video_flownoise_layered" in e["data"]["shader_effect_file"]
+                or "video_flownoise_bioscanner" in e["data"]["shader_effect_file"]
+
+                or "video_ascii_shader" in e["data"]["shader_effect_file"]
                 or "video_ascii_art" in e["data"]["shader_effect_file"]
                 or "video_ascii_art_layered" in e["data"]["shader_effect_file"]
-                or "video_flownoise" in e["data"]["shader_effect_file"]
+
+                or "video_ascii_art_bioscanner" in e["data"]["shader_effect_file"]
+                or "video_ascii_art_bioscanner_v2" in e["data"]["shader_effect_file"]
+                or "video_ascii_art_bioscanner_magenta" in e["data"]["shader_effect_file"]
             )
             print(f"  Contains {driver_count} of the main driver render shaders.\n")
 
@@ -821,13 +849,39 @@ class ShaderTimelineManager:
             drivers_in_seg = [
                 e for e in segment['events'] 
                 if "render_texture_plain_zoom_rotate_flash" in e["data"]["shader_effect_file"]
-                or "video_glitch_ripple" in e["data"]["shader_effect_file"]
-                or "video_glitch_matrix" in e["data"]["shader_effect_file"]
-                or "video_glitch_matrix_layered" in e["data"]["shader_effect_file"]
+                or "render_texture_plain_zoom_rotate_flash_circuitry" in e["data"]["shader_effect_file"]
+
                 or "video_play_normal" in e["data"]["shader_effect_file"]
+                or "video_dither" in e["data"]["shader_effect_file"]
+                or "video_glitch_ripple" in e["data"]["shader_effect_file"]
+                or "ephemeral_fx" in e["data"]["shader_effect_file"]
+
+                or "video_glitch_matrix" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_half_horiz" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_half_vert" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_layered" in e["data"]["shader_effect_file"]
+
+                or "video_glitch_matrix_magenta" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_magenta_half_horiz" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_magenta_half_vert" in e["data"]["shader_effect_file"]
+
+                or "video_glitch_matrix_magenta_layered" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_magenta_layered_half_horiz" in e["data"]["shader_effect_file"]
+                or "video_glitch_matrix_magenta_layered_half_vert" in e["data"]["shader_effect_file"]
+
+                or "video_flownoise" in e["data"]["shader_effect_file"]
+                or "video_flownoise_half_horiz" in e["data"]["shader_effect_file"]
+                or "video_flownoise_half_vert" in e["data"]["shader_effect_file"]
+                or "video_flownoise_layered" in e["data"]["shader_effect_file"]
+                or "video_flownoise_bioscanner" in e["data"]["shader_effect_file"]
+
+                or "video_ascii_shader" in e["data"]["shader_effect_file"]
                 or "video_ascii_art" in e["data"]["shader_effect_file"]
                 or "video_ascii_art_layered" in e["data"]["shader_effect_file"]
-                or "video_flownoise" in e["data"]["shader_effect_file"]
+
+                or "video_ascii_art_bioscanner" in e["data"]["shader_effect_file"]
+                or "video_ascii_art_bioscanner_v2" in e["data"]["shader_effect_file"]
+                or "video_ascii_art_bioscanner_magenta" in e["data"]["shader_effect_file"]
             ]
         
             if drivers_in_seg and total_delta != 0:
