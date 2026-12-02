@@ -110,11 +110,11 @@ void mainImage(out vec4 O, in vec2 U){
     float bass = 0.0, mid = 0.0, high = 0.0;
     for(int i=0;i<6;i++){
         float f = float(i)/5.0;
-        bass += texture(iChannel3, vec2(mix(0.02,0.09,f), 0.25)).x;
-        mid  += texture(iChannel3, vec2(mix(0.15,0.35,f), 0.25)).x;
-        high += texture(iChannel3, vec2(mix(0.45,0.75,f), 0.25)).x;
+        bass += texture(iChannel3, vec2(mix(0.02,0.09,f), 0.85)).x;
+        mid  += texture(iChannel3, vec2(mix(0.15,0.35,f), 0.85)).x;
+        high += texture(iChannel3, vec2(mix(0.45,0.75,f), 0.85)).x;
     }
-    bass /= 6.0; mid /= 6.0; high /= 6.0;
+    //bass /= 6.0; mid /= 6.0; high /= 6.0;
     // ranges measured on Shadertoy's X'TrackTure: bass ~0.2 quiet, 0.35-0.7 with the beat in; mids and highs 0-0.75
     float kick = smoothstep(0.48, 0.66, bass);                        // bass-hit gate
     float gR = 0.5 + 1.6*smoothstep(0.3, 0.68, bass) + 0.8*kick;       // red ribbon rides the bass

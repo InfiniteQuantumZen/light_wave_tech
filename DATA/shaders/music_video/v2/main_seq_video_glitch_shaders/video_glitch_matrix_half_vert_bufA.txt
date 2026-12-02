@@ -189,8 +189,9 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
         fragColor = result;
     }
 
-
-
+    // layer original 0.4 transparency
+    vec4 coreColor = texture(iChannel0, uv);
+    fragColor.rgb = mix(fragColor.rgb, coreColor.rgb, 0.4);
 
     // =========================================================================
     // PART 4: WAVE FUNCTION

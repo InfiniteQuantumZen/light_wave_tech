@@ -1,0 +1,31 @@
+#define T iTime*3e1
+#define P(z) (vec3(cos((z)*.012)*13.+cos((z) * .022)  *12., \
+                   cos((z)*.015)*12., (z)))
+#define N normalize
+
+void mainImage(out vec4 o, vec2 u) {
+    
+    float c,i,d,s;
+    vec3  q = iResolution,
+          p,
+          ro = P(T),
+          Z = N( P(T+2.) - ro),
+          X = N(vec3(Z.z,0,-Z)),
+          D = N(vec3(u = (u-q.xy/2.)/q.y, 1) * mat3(-X, cross(X, Z), Z));
+    for(o*=i; i++<1e2;
+        d += s = min(32.-abs(q.y), max(2.*dot(cos(q/4.), sin(q.yzx/6.)), max(s, length(max(abs(fract(min(q.yz+q.xy, q.zy-q.yx)/64.)*64.-32.)-16., 0.))))),
+        o += vec4(6,2,1,0)*s*d*d
+            + vec4(2,1,4,0)*5e1/max(s, .003)
+    
+    )
+        for(q = p = ro + D*d,
+            q.xy *= mat2(cos(d*.0035+vec4(0,33,11,0))),
+            q.xy -= P(q.z).xy,
+            c = 1e1, s = 0.; c > .5; c *= .75
+        )
+            p = abs(fract(q/c)*c - c/2.) - c*.3,
+            s = max(s, min(p.x, min(p.y, p.z)));
+    o += 1e4*abs(vec4(d/4.,6,8.,0) / dot(cos(q.y/12.+q/2e1), vec3(1)));
+    o += 1e3*abs(vec4(12,1,d*4.,0) / dot(cos(q.z/12.+q/1e1), vec3(1)));             
+    o = tanh(o/1e7);
+}

@@ -292,7 +292,7 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
     //float yBottom = iResolution.y - 1410.0; // 1410 pixels from the top (30 from bottom on 1440p)
 
     float yTop    = 1350.0;   // 60 pixels from the top
-    float yBottom = 710.0; // 1410 pixels from the top (30 from bottom on 1440p) 
+    float yBottom = 780.0; // 1410 pixels from the top (30 from bottom on 1440p) 
 
     finalColor = vec3(0.0);
     float freq = 0.02; // From your python code
@@ -340,7 +340,7 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
     
     // Set exactly how large you want the visualizer to be (in pixels).
     // X = full width of screen. Y = restricted to 100 pixels tall.
-    vec2 TARGET_SIZE = vec2((iResolution.x), 700.0);
+    vec2 TARGET_SIZE = vec2((iResolution.x), 350.0);
     
     // Remap the UVs based on our targets
     uv = (uv - (TARGET_POS / iResolution.xy)) * (iResolution.xy / TARGET_SIZE) + 0.5;

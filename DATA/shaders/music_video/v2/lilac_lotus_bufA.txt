@@ -1,0 +1,93 @@
+void mainImage(out vec4 fragColor, in vec2 fragCoord)
+{
+    vec2 R = iResolution.xy;
+    vec2 u = (fragCoord - 0.5 * R) / R.y;
+    vec2 pos = u; 
+
+    
+    float t = iTime * 0.5; 
+    
+    
+    float breath = sin(t * 1.5) * cos(t * 0.8) * 0.3 + 0.3;
+    u *= 1.2 - breath * 0.4; 
+
+    
+    float distToCenter = length(u);
+    float vortexAngle = sin(distToCenter * 5.0 - t * 2.0) * exp(-distToCenter * 2.0) * 1.5; 
+    mat2 swirl = mat2(cos(vortexAngle), -sin(vortexAngle), sin(vortexAngle), cos(vortexAngle));
+    u *= swirl; 
+
+    vec3 finalColor = vec3(0.0);
+
+    
+    float ang = 2.4; 
+    mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
+    
+    vec3 colA = vec3(1.8, 0.0, 1.2);      // Fucsia neón intenso
+    vec3 colB = vec3(0.0, 1.6, 1.9);      // Cian eléctrico
+    vec3 colCore = vec3(2.0, 1.5, 2.0);   // Núcleo blanco-rosado
+    vec3 colDust = vec3(0.2, 1.8, 2.0);   // Chispas turquesa
+
+    const float ITERS = 65.0; 
+    
+    for (float i = 0.0; i < ITERS; i += 1.0) {
+        
+        
+        vec2 flow = vec2(
+            cos(u.y * 3.0 + t * 1.5 + i * 0.1) * 0.05,
+            sin(u.x * 2.5 - t * 1.1 - i * 0.05) * 0.05
+        );
+        
+        u += flow * (0.5 + distToCenter * 1.5); 
+        u *= rot;
+        
+        
+        u *= 1.03 + cos(i * 0.2 + t * 2.5) * 0.2; 
+
+        
+        vec2 drift = vec2(sin(t * 0.7 + i * 0.02) * 0.15, cos(t * 0.5 + i * 0.02) * 0.15);
+        vec2 p = u - drift;
+        
+        
+        float d = length(vec2(p.x * 2.0, p.y * 2.0));
+
+       
+        float glow = 0.0025 / (d * d + 0.001);
+        glow *= (0.5 + breath * 0.6); 
+
+       
+        vec3 palette = mix(colA, colB, sin(i * 0.1 + t * 1.0 + length(u) * 2.0) * 0.5 + 0.5);
+
+       
+        float core = smoothstep(0.2, 0.0, d);
+        float intNucleo = clamp(core * (1.0 + breath * 1.2), 0.0, 1.0);
+        palette = mix(palette, colCore, intNucleo);
+
+        
+        finalColor += glow * palette * exp2(-length(u) * 1.8);
+    }
+
+    
+    float dust = 0.0;
+    mat2 rotDust = mat2(cos(t * 0.5), -sin(t * 0.5), sin(t * 0.5), cos(t * 0.5));
+    vec2 p_dust = pos * rotDust;
+
+    for(float j = 1.0; j <= 3.0; j++) {
+       
+        vec2 p = fract(p_dust * (3.0 + j * 2.0) + vec2(sin(t * 1.2 + j), t * 0.8 - j)) - 0.5;
+        
+        float twinkle = pow(sin(iTime * 6.0 + j * 4.0 + pos.y * 12.0) * 0.5 + 0.5, 3.0); 
+        dust += (0.000015 / (dot(p, p) + 0.00001)) * twinkle;
+    }
+    
+    finalColor += colDust * dust * (0.8 + breath * 0.5);
+
+    finalColor *= 1.4; 
+    
+    
+    finalColor = clamp((finalColor * (2.51 * finalColor + 0.03)) / (finalColor * (2.43 * finalColor + 0.59) + 0.14), 0.0, 1.0);
+    finalColor = pow(finalColor, vec3(0.95));
+    finalColor *= 1.0 - smoothstep(0.25, 1.5, length(pos));
+
+    fragColor = vec4(finalColor, 1.0);
+}

@@ -123,7 +123,7 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
         outCol.b = texture(iChannel0, uv + colOffset).b;  
     }
        
-	fragColor = vec4(outCol,1.0);
+    fragColor = vec4(outCol,1.0);
 
 
     // =========================================================================

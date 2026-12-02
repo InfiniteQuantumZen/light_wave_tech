@@ -1,0 +1,265 @@
+// Качественная функция хэширования без синусов
+float hash(vec2 p) {
+    vec3 p3  = fract(vec3(p.xyx) * .1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float hash2(vec2 p) {
+    return fract(sin(dot(p, vec2(91.23, 74.31))) * 4543.12);
+}
+
+// Поворот, отражение и калейдоскопические макросы
+#define r(a) mat2(cos(a + asin(vec4(0,1,-1,0))))
+#define M4(p) p = abs(p) - 0.5; p *= r(0.785); p = abs(p) - 0.2;
+// Star Nest by Pablo Roman Andrioli
+// License: MIT
+
+#define iterations 13
+#define formuparam 0.53
+
+#define volsteps 20
+#define stepsize 0.1
+
+#define zoom   0.800
+#define tile   0.850
+#define speed  0.010 
+
+#define brightness 0.0015
+#define darkmatter 0.300
+#define distfading 0.730
+#define saturation 0.850
+
+
+// Функция генерации одного изолированного слоя платы
+vec4 getCircuitLayer(vec2 uv, float speedMult, float layerSeed, vec2 uvOffset, bool isChipset) {
+    if (isChipset) {
+        // Локальные макросы узора, теперь они всегда работают от локального центра (0,0) чипа
+        M4(uv);
+        M4(uv);
+        M4(uv);
+        uv += uvOffset;
+        M4(uv);
+        M4(uv);
+        M4(uv);
+    } else {
+        uv += uvOffset;
+    }
+
+    vec2 id = floor(uv);
+    vec2 f = fract(uv);
+
+    float h = hash(id + layerSeed);
+    
+    float lineMask = 0.0;
+    float flowLight = 0.0;
+    float time = iTime * 2.5 * speedMult;
+
+    if (h < 0.25) {
+        lineMask = smoothstep(0.06, 0.03, abs(f.y - 0.5));
+        float pathCoord = id.x + f.x;
+        flowLight = smoothstep(0.05, 0.0, abs(f.y - 0.5)) * fract(pathCoord * 0.2 - time);
+    } else if (h < 0.5) {
+        lineMask = smoothstep(0.06, 0.03, abs(f.x - 0.5));
+        float pathCoord = id.y + f.y;
+        flowLight = smoothstep(0.05, 0.0, abs(f.x - 0.5)) * fract(pathCoord * 0.2 + time);
+    } else if (h < 0.75) {
+        if (f.x > 0.5 && f.y > 0.5) {
+            lineMask = smoothstep(0.06, 0.03, abs(f.x - f.y));
+            float pathCoord = (id.x + id.y) + (f.x + f.y);
+            flowLight = smoothstep(0.05, 0.0, abs(f.x - f.y)) * fract(pathCoord * 0.15 - time * 0.8);
+        }
+    }
+
+    flowLight = pow(flowLight, 4.0) * 2.0;
+
+    float dotMask = 0.0;
+    float dotHash = hash2(id - layerSeed);
+    if (dotHash > 0.88) {
+        float distToCenter = length(f - vec2(0.5));
+        dotMask = smoothstep(0.18, 0.15, distToCenter);
+        dotMask -= smoothstep(0.06, 0.04, distToCenter);
+    }
+
+    return vec4(lineMask, flowLight, dotMask, 0.0);
+}
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uvBase = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+    uvBase *= 5.; 
+vec2 uv=fragCoord.xy/iResolution.xy-.5;
+    vec2 uv3 = (fragCoord.xy / iResolution.xy) - .5;
+	float t = iTime * .1 + ((.25 + .05 * sin(iTime * .1))/(length(uv3.xy) + .07)) * 2.2;
+	float si = sin(t);
+	float co = cos(t);
+	mat2 ma = mat2(co, si, -si, co);
+
+	float v1, v2, v3;
+	v1 = v2 = v3 = 0.0;
+	
+	float s3 = 0.0;
+	for (int i = 0; i < 100; i++)
+	{
+		vec3 p = s3 * normalize(vec3(uv3, 0.020));
+		
+		p += vec3(.22, .3, s3 - 1.5 - (iTime * .13) * .1);
+		for (int i = 0; i < 8; i++)	p = abs(p) / dot(p,p) - 0.659;
+		v1 += dot(p,p) * .0015 * (1.8 + sin(length(uv3.xy * 13.0) + .5  - iTime * .2));
+		v2 += dot(p,p) * .0013 * (1.5 + sin(length(uv3.xy * 14.5) + 1.2 - iTime * .3));
+		v3 += length(p.xy*10.) * .0003;
+		s3  += .035;
+	}
+	
+	float len = length(uv3);
+	v1 *= smoothstep(.7, .0, len);
+	v2 *= smoothstep(.5, .0, len);
+	v3 *= smoothstep(.9, .0, len);
+	
+	vec3 col = vec3( v3 * (1.5 + sin(iTime * .2) * .4),
+					(v1 + v3) * .3,
+					 v2)  + smoothstep(.0, .6, v3) * .3;
+	uv.y*=iResolution.y/iResolution.x;
+	vec3 dir=vec3(uv*zoom,1.);
+	float time=iTime*speed+.25;
+
+
+	vec3 from=vec3(1.,.5,0.5);
+
+	
+	//volumetric rendering
+	float s=0.1,fade=1.;
+	vec3 v=vec3(0.);
+	for (int r=0; r<volsteps; r++) {
+		vec3 p=from+s*dir*.5;
+		p = abs(vec3(tile)-mod(p,vec3(tile*2.))); // tiling fold
+		float pa,a=pa=0.;
+		for (int i=0; i<iterations; i++) { 
+			p=abs(p)/dot(p,p)-formuparam;
+            p.xy*=mat2(cos(iTime*0.02),sin(iTime*0.02),-sin(iTime*0.02),cos(iTime*0.02));// the magic formula
+			a+=abs(length(p)-pa); // absolute sum of average change
+			pa=length(p);
+		}
+		float dm=max(0.,darkmatter-a*a*.001); //dark matter
+		a*=a*a; // add contrast
+		if (r>6) fade*=1.3-dm; // dark matter, don't render near
+		//v+=vec3(dm,dm*.5,0.);
+		v+=fade;
+		v+=vec3(s,s*s,s*s*s*s)*a*brightness*fade; // coloring based on distance
+		fade*=distfading; // distance fading
+		s+=stepsize;
+	}
+	v=mix(vec3(length(v)),v,saturation); //color adjust
+	vec4 fc3 = vec4(v*.01+col,1.);	
+    // ==========================================
+    // ПОЗИЦИИ, РАЗМЕРЫ И КООРДИНАТЫ ЧИПСЕТОВ
+    // ==========================================
+    
+    // 1. Центральный большой чипсет
+    vec2 posCenter = vec2(0.0);
+    vec2 sizeCenter = vec2(1.5);
+    vec2 uvLocalCenter = uvBase; // Центрирован в (0,0)
+    
+    // 2. Левый верхний малый чипсет
+    vec2 posLeftTop = vec2(-3.0, 1.8);
+    vec2 sizeSmall1 = vec2(0.6);
+    // Приводим масштаб малого чипа к пропорциям большого, чтобы узор не сжимался
+    vec2 uvLocalLeftTop = (uvBase - posLeftTop) * (sizeCenter.x / sizeSmall1.x); 
+    
+    // 3. Правый нижний малый чипсет
+    vec2 posRightBottom = vec2(3.0, -1.8);
+    vec2 sizeSmall2 = vec2(0.6);
+    vec2 uvLocalRightBottom = (uvBase - posRightBottom) * (sizeCenter.x / sizeSmall2.x);
+
+    // Расстояния (SDF) для отрисовки масок и рамок
+    float distCenter = max(abs(uvBase.x) - sizeCenter.x, abs(uvBase.y) - sizeCenter.y);
+    float distSmall1 = max(abs(uvBase.x - posLeftTop.x) - sizeSmall1.x, abs(uvBase.y - posLeftTop.y) - sizeSmall1.y);
+    float distSmall2 = max(abs(uvBase.x - posRightBottom.x) - sizeSmall2.x, abs(uvBase.y - posRightBottom.y) - sizeSmall2.y);
+    
+    float boxDist = min(distCenter, min(distSmall1, distSmall2));
+    
+    // Сглаженные маски для разделения текстур
+    float maskCenter = smoothstep(0.03, -0.03, distCenter);
+    float maskSmall1 = smoothstep(0.03, -0.03, distSmall1);
+    float maskSmall2 = smoothstep(0.03, -0.03, distSmall2);
+    float chipsetMask = max(maskCenter, max(maskSmall1, maskSmall2));
+    
+    float chipEdge = smoothstep(0.06, 0.0, abs(boxDist));
+
+    // Фон текстолита
+    vec3 circuitBG = vec3(0.01, 0.04, 0.03);
+    vec3 chipsetBG = vec3(0.005, 0.015, 0.02);
+    vec3 finalColor = mix(circuitBG, chipsetBG, chipsetMask); 
+
+    vec3 copperColor = vec3(0.6, 0.3, 0.1); 
+    vec3 goldColor   = vec3(0.85, 0.6, 0.2); 
+    vec3 deepGlow    = vec3(0.0, 1.0, 0.4);    
+    vec3 topGlow     = vec3(0.0, 0.7, 1.0);    
+
+    float totalGlow = 0.0;
+
+    // ==========================================
+    // ПОСЛОЙНЫЙ РЕНДЕР С КОМБИНИРОВАНИЕМ УЗОРОВ
+    // ==========================================
+    
+    // Масштабные множители для сеток внутри функции слоев
+    float s1 = 10.0; float s2 = 7.0; float s111 = 4.0;
+
+    // --- СЛОЙ 1 ---
+    vec4 l1_circ   = getCircuitLayer(uvBase * s1, 0.5, 13.37, vec2(5.5, 3.1), false);
+    vec4 l1_center = getCircuitLayer(uvLocalCenter * s1, 0.5, 13.37, vec2(5.5, 3.1), true);
+    vec4 l1_small1 = getCircuitLayer(uvLocalLeftTop * s1, 0.5, 13.37, vec2(5.5, 3.1), true);
+    vec4 l1_small2 = getCircuitLayer(uvLocalRightBottom * s1, 0.5, 13.37, vec2(5.5, 3.1), true);
+    // Собираем слой: если пиксель в маске чипа — берем его локальный фрактал
+    vec4 layer1 = mix(l1_circ, l1_center, maskCenter);
+    layer1 = mix(layer1, l1_small1, maskSmall1);
+    layer1 = mix(layer1, l1_small2, maskSmall2);
+    
+    finalColor = mix(finalColor, copperColor * 0.15, layer1.x * 0.4);
+    finalColor += deepGlow * layer1.y * layer1.x * 0.4; 
+    finalColor = mix(finalColor, vec3(0.2, 0.3, 0.2) * 0.2, layer1.z * 0.3);
+    totalGlow += layer1.y * layer1.x * 0.2;
+
+    // --- СЛОЙ 2 ---
+    vec4 l2_circ   = getCircuitLayer(uvBase * s2, 1.0, 42.42, vec2(-12.4, 8.7), false);
+    vec4 l2_center = getCircuitLayer(uvLocalCenter * s2, 1.0, 42.42, vec2(-12.4, 8.7), true);
+    vec4 l2_small1 = getCircuitLayer(uvLocalLeftTop * s2, 1.0, 42.42, vec2(-12.4, 8.7), true);
+    vec4 l2_small2 = getCircuitLayer(uvLocalRightBottom * s2, 1.0, 42.42, vec2(-12.4, 8.7), true);
+    vec4 layer2 = mix(l2_circ, l2_center, maskCenter);
+    layer2 = mix(layer2, l2_small1, maskSmall1);
+    layer2 = mix(layer2, l2_small2, maskSmall2);
+    
+    finalColor = mix(finalColor, copperColor * 0.5, layer2.x * 0.5);
+    finalColor += deepGlow * layer2.y * layer2.x * 0.8; 
+    finalColor = mix(finalColor, vec3(0.4, 0.4, 0.4), layer2.z * 0.5);
+    totalGlow += layer2.y * layer2.x * 0.5;
+
+    // --- СЛОЙ 3 ---
+    vec4 l3_circ   = getCircuitLayer(uvBase * s3, 1.5, 99.99, vec2(21.1, -15.4), false);
+    vec4 l3_center = getCircuitLayer(uvLocalCenter * s3, 1.5, 99.99, vec2(21.1, -15.4), true);
+    vec4 l3_small1 = getCircuitLayer(uvLocalLeftTop * s3, 1.5, 99.99, vec2(21.1, -15.4), true);
+    vec4 l3_small2 = getCircuitLayer(uvLocalRightBottom * s3, 1.5, 99.99, vec2(21.1, -15.4), true);
+    vec4 layer3 = mix(l3_circ, l3_center, maskCenter);
+    layer3 = mix(layer3, l3_small1, maskSmall1);
+    layer3 = mix(layer3, l3_small2, maskSmall2);
+    
+    finalColor = mix(finalColor, goldColor, layer3.x * 0.8);
+    finalColor += topGlow * layer3.y * layer3.x * 2.5; 
+    finalColor = mix(finalColor, vec3(0.9, 0.9, 0.95), layer3.z);
+    totalGlow += layer3.y * layer3.x * 1.5;
+
+    // Рамки вокруг процессоров
+    finalColor = mix(finalColor, goldColor * 1.2, chipEdge);
+    finalColor += topGlow * chipEdge * 0.15; 
+
+    // Пост-эффекты
+    finalColor += topGlow * totalGlow * 0.14;
+
+    // Виньетка
+    vec2 screenUV = fragCoord / iResolution.xy;
+    finalColor *= 0.3 + 1.7 * pow(16.0 * screenUV.x * screenUV.y * (1.0 - screenUV.x) * (1.0 - screenUV.y), 0.25);
+
+    fragColor = vec4(finalColor*fc3.xyz*1., 1.0);
+    
+    // Цветокоррекция автора в синеву
+    fragColor.xyz *= vec3(0.5, 0.5, 2.)*fc3.xyz*10.;
+}

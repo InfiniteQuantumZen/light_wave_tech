@@ -1,0 +1,470 @@
+// -----------------------------------
+// This shader is an early basic attempt at making an ASCII shader without the
+// use of a font texture, hopefully this works out the way I want.
+//
+// I'm a beginner and would greatly appreciate any kind of feedback,
+// mainly on things I got wrong or could improve.
+//
+// Heavily inspired by juk's ascii shader
+//
+// -Infer, 22/11/2026 (dd/mm/yyyy) 23:35 (11:35pm)
+// -----------------------------------
+
+// This defines the max size of each cell
+// A cell is the area of the screen in which the character is written to
+const vec2 CELLSIZE = vec2(12.);
+
+// The amount of characters or "shades" at our disposal within the luminosity range
+// UNUSED
+//const float NUMGLYPHS = 10.;
+
+// This is a helper function which reads a bit at the given coordinate inside a 5x glyph
+// and returns whether it is 0 or 1
+float getBitValue(int bitmap, vec2 localUV) {
+
+    // This will convert the normalized UV coords into coords within a 5x grid
+    ivec2 pos = ivec2(floor(localUV * 6.));
+    if (pos.x < 0 || pos.x >= 5 || pos.y < 0 || pos.y >= 5) {
+        return 0.0;
+    }
+    int bitIndex = pos.y * 5 + pos.x;
+    return float((bitmap >> bitIndex) & 1);
+}
+
+vec4 computeAscii(vec2 targetUV) {
+    vec4 asciiColor = vec4(0.0);
+
+    // Define how many ASCII cells span the box.
+    // Using iResolution.xy / CELLSIZE keeps the same density as full-screen,
+    // or you can replace iResolution.xy with your unzoomed base surface size
+    // to prevent stretching if u_target_size has a different aspect ratio.
+    vec2 numCells = iResolution.xy / CELLSIZE;
+
+    vec2 gridCoord = targetUV * numCells;
+    vec2 cellIndex = floor(gridCoord);
+    vec2 localizedCellUV = fract(gridCoord);
+
+    // Keep the glyphs right-side up since final_uv.y is top-down
+    localizedCellUV.y = 1.0 - localizedCellUV.y;
+
+    // Sample from the center of each cell in 0..1 rotozoomed UV space
+    vec2 sampleUV = (cellIndex + 0.5) / numCells;
+    sampleUV = clamp(sampleUV, 0.0, 1.0); // Prevents edge wrap artifacts
+    
+    // Samples iChannel0 at the cell's UV;
+    vec3 texColor = texture(iChannel0, sampleUV).rgb;
+    
+    // Gets the luminosity from the sampled texture (using the Rec. 709 luminance model)
+    float lum = dot(texColor, vec3(0.2126, 0.7152, 0.0722));
+
+    // Get the glyph which will be written into the current cell based on its luminosity
+    //
+    // They are stored in 25 bits, int variables can have at most 32 bits so if we wanted to
+    // do higher resolution fonts we'd need different methods of storing glyphs
+    int glyph = 0x0000000;
+    
+    if (lum > 0.325) glyph = 0x0001000; // .
+    if (lum > 0.435) glyph = 0x0020080; // :
+	if (lum > 0.475) glyph = 0x0003800; // -
+	if (lum > 0.5)   glyph = 0x00701C0; // =
+	if (lum > 0.55)  glyph = 0x0023880; // +
+	if (lum > 0.6)   glyph = 0x0027D51; // *
+	if (lum > 0.7)   glyph = 0x0AFABEA; // #
+	if (lum > 0.8)   glyph = 0x0C8364D; // &
+	if (lum > 0.9)   glyph = 0x0C95A0E; // @
+
+    // Gets whether the current pixel should be colored inside its cell or not,
+    // that is if it is needed to write the glyph or not, with 1 being white and 0 being black
+    // we will treat this value as a mask
+    float glyphMask = getBitValue(glyph, localizedCellUV);
+
+    // I like how it looks with a halved green channel, this is entirely optional
+    texColor.g /= 2.;
+
+    // We lastly pass the obtained glyphMask multiplied with the cell color we sampled previously
+    asciiColor = vec4(texColor * glyphMask, 1.0);
+
+    return asciiColor;
+}
+
+// --- REUSABLE WAVE FUNCTION ---
+// fragCoord : Current pixel coordinates
+// amplitude : Height of the wave
+// yCenter   : The Y axis offset in pixels
+// baseColor : The RGB color of the wave
+// freq      : How tight the sine wave is (0.02 from your original code)
+// phaseShift: Used with time to make the waves scroll horizontally
+
+vec3 drawAudioWave(vec2 fragCoord, float amplitude, float yCenter, vec3 baseColor, float freq, float phaseShift) {
+        
+    // Graceful fallback from your Pygame code: 
+    // If amplitude is tiny, transition smoothly to a white line instead of snapping harshly.
+    vec3 waveColor = mix(vec3(1.0, 1.0, 1.0), baseColor, smoothstep(0.0, 2.0, amplitude));
+
+    // Calculate the mathematical Y position of the sine wave for this X pixel
+    float waveY = yCenter + amplitude * sin(fragCoord.x * freq + phaseShift);
+    
+    // Vertical distance from the current pixel to the wave
+    float dist = abs(fragCoord.y - waveY);
+    
+    // --- COOL FACTOR: THE GLOW ---
+    // Core thickness creates a bright center, exponential falloff creates a soft neon glow
+    float coreThickness = 0.0;
+
+    if (amplitude < 2.0) {
+        coreThickness = 0.1;
+    }
+    else {
+        coreThickness = 0.5;
+    }
+
+    float glowSpread = 3.0;
+    float intensity = (coreThickness / (dist + 1e-4)) + exp(-dist / glowSpread);
+    
+    // --- COOL FACTOR: SMOOTH EDGES ---
+    // Instead of hard cuts at 450 and (Width - 400), we fade the line in and out beautifully
+    float minX = 450.0;
+    float maxX = iResolution.x - 400.0; 
+    float mask = smoothstep(minX - 50.0, minX, fragCoord.x) * 
+                 (1.0 - smoothstep(maxX, maxX + 50.0, fragCoord.x));
+                 
+    return waveColor * intensity * mask;
+}
+
+
+vec3 B2_spline(vec3 x) { // returns 3 B-spline functions of degree 2
+    vec3 t = 3.0 * x;
+    vec3 b0 = step(0.0, t)     * step(0.0, 1.0-t);
+	vec3 b1 = step(0.0, t-1.0) * step(0.0, 2.0-t);
+	vec3 b2 = step(0.0, t-2.0) * step(0.0, 3.0-t);
+	return 0.5 * (
+    	b0 * pow(t, vec3(2.0)) +
+    	b1 * (-2.0*pow(t, vec3(2.0)) + 6.0*t - 3.0) + 
+    	b2 * pow(3.0-t,vec3(2.0))
+    );
+}
+
+float bump(float x) {
+	return abs(x) > 1.0 ? 0.0 : 1.0 - x * x;
+}
+
+
+// 1. Put this function ABOVE your mainImage function
+float rand(float seed) {
+    // This is the classic GLSL 1D random generator
+    return fract(sin(seed) * 43758.5453123);
+}
+
+void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
+
+    // =========================================================================
+    // PART 1: EXACT ROTOZOOM EMULATION WITH DYNAMIC PIVOTS
+    // =========================================================================
+
+    // Divide the screen coordinates by the TEXTURE'S resolution
+    vec2 uv = fragCoord / iResolution.xy;
+    uv.y = 1.0 - uv.y;
+    
+    // Convert UV to exact screen pixels (This prevents Ultrawide distortion)
+    vec2 px = uv * iResolution.xy;
+
+    // Apply the translation shake offset
+    vec2 local_px = px - u_pixel_offset;
+
+    // Prepare rotation math
+    float rad = radians(u_angle_deg);
+    float c = cos(rad);
+    float s = sin(rad);
+
+    // Calculate Pygame's expanded Bounding Box! 
+    float bbox_w = u_target_size.x * abs(c) + u_target_size.y * abs(s);
+    float bbox_h = u_target_size.x * abs(s) + u_target_size.y * abs(c);
+
+    // --> THE SECRET SAUCE MULTIPLIER <--
+    vec2 bbox_pivot = vec2(bbox_w, bbox_h) * u_pivot;
+
+    // Shift relative to the chosen pivot
+    vec2 centered_px = local_px - bbox_pivot;
+
+    // Apply the exact Inverse Rotation Matrix that matches your orientation
+    mat2 rotMat = mat2(c, -s, 
+                       s,  c);
+    vec2 rotated_px = rotMat * centered_px;
+
+    // Shift back from the pivot to the original unrotated surface coordinates
+    vec2 surf_pivot = u_target_size * u_pivot;
+    vec2 final_px = rotated_px + surf_pivot;
+
+    // Normalize back to 0.0 - 1.0 UV space using the ZOOMED pixel dimensions
+    vec2 final_uv = final_px / u_target_size;
+
+    uv = final_uv;
+
+    vec2 uv_console = fragCoord / iResolution.xy;
+    uv_console.y = 1.0 - uv_console.y;
+
+    vec4 texColor2 = texture(iChannel20, uv_console);
+    fragColor = texColor2;
+
+
+    vec2 uv_console_mask = final_uv;
+    uv_console_mask.y = 1.0 - uv_console_mask.y;
+    uv_console_mask.y = 1.0 - uv_console_mask.y;
+    vec4 texColor3 = texture(iChannel21, uv_console_mask);
+
+    fragColor.rgb = mix(fragColor.rgb, texColor3.rgb, texColor3.a);
+
+    // we need to "cut off" the rendering if the pixels are outside our 100px box.
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        fragColor = vec4(0.0, 0.0, 0.0, 0.0); // Output transparent black
+        return;
+    }
+
+
+
+
+
+
+    /*// Define how many ASCII cells span the box.
+    // Using iResolution.xy / CELLSIZE keeps the same density as full-screen,
+    // or you can replace iResolution.xy with your unzoomed base surface size
+    // to prevent stretching if u_target_size has a different aspect ratio.
+    vec2 numCells = iResolution.xy / CELLSIZE;
+
+    vec2 gridCoord = final_uv * numCells;
+    vec2 cellIndex = floor(gridCoord);
+    vec2 localizedCellUV = fract(gridCoord);
+
+    // Keep the glyphs right-side up since final_uv.y is top-down
+    localizedCellUV.y = 1.0 - localizedCellUV.y;
+
+    // Sample from the center of each cell in 0..1 rotozoomed UV space
+    vec2 sampleUV = (cellIndex + 0.5) / numCells;
+    sampleUV = clamp(sampleUV, 0.0, 1.0); // Prevents edge wrap artifacts
+    
+    // Samples iChannel0 at the cell's UV;
+    vec3 texColor = texture(iChannel0, sampleUV).rgb;
+    
+    // Gets the luminosity from the sampled texture (using the Rec. 709 luminance model)
+    float lum = dot(texColor, vec3(0.2126, 0.7152, 0.0722));
+
+    // Get the glyph which will be written into the current cell based on its luminosity
+    //
+    // They are stored in 25 bits, int variables can have at most 32 bits so if we wanted to
+    // do higher resolution fonts we'd need different methods of storing glyphs
+    //
+    // This is to avoid having to use a texture as I'm not knowledged in that yet
+    int glyph = 0x0000000;
+    
+    // I used the commercial and britney spears videos while writing this
+    // so it probably looks best with those
+    if (lum > 0.325) glyph = 0x0001000; // .
+    if (lum > 0.435) glyph = 0x0020080; // :
+	if (lum > 0.475) glyph = 0x0003800; // -
+	if (lum > 0.5)   glyph = 0x00701C0; // =
+	if (lum > 0.55)  glyph = 0x0023880; // +
+	if (lum > 0.6)   glyph = 0x0027D51; // *
+	if (lum > 0.7)   glyph = 0x0AFABEA; // #
+	if (lum > 0.8)   glyph = 0x0C8364D; // &
+	if (lum > 0.9)   glyph = 0x0C95A0E; // @
+
+    // Gets whether the current pixel should be colored inside its cell or not,
+    // that is if it is needed to write the glyph or not, with 1 being white and 0 being black
+    // we will treat this value as a mask
+    float glyphMask = getBitValue(glyph, localizedCellUV);
+
+    // I like how it looks with a halved green channel, this is entirely optional
+    texColor.g /= 2.;
+
+    // We lastly pass the obtained glyphMask multiplied with the cell color we sampled previously
+    //fragColor = vec4(texColor * glyphMask, 1.0);
+
+    // Assign the finished ASCII generation to fragColor
+    fragColor = vec4(texColor.rgb * glyphMask + fragColor.rgb, 1.0);*/
+
+    // Background ASCII
+    fragColor = fragColor + computeAscii(final_uv);
+
+
+    //uv.y = 1.0 - uv.y;
+    // ==========================================
+    // LAYER 1: FULLSCREEN BACKGROUND ("AS IS")
+    // ==========================================
+    vec4 bgColor = fragColor;
+
+    // ==========================================
+    // LAYER 2: RIGHT-SIDE INFINITE CAROUSEL
+    // ==========================================
+    // Constraint: NUM_TILES * TILE_SCALE must be <= 1.0
+    // (At 3440x1440: 4 tiles @ 0.20 = 688x288 px each, with 72 px gaps)
+    const int   NUM_TILES    = 2;
+    const float TILE_SCALE   = 0.45;
+    const float MARGIN_RIGHT = 0.25;  // 2% padding from right edge (~69 px)
+    const float SCROLL_SPEED = 0.05;  // Full loops per second (positive = downward)
+
+    // Configurable outline settings
+    const float BORDER_PX    = 2.0;                      // Outline thickness in pixels
+    const vec4  BORDER_COLOR = vec4(1.0, 1.0, 1.0, 1.0); // White (R, G, B, Alpha/Opacity)
+
+    // Horizontal bounds on the right side of the screen
+    float tileRight = 1.0 - MARGIN_RIGHT;
+    float tileLeft  = tileRight - TILE_SCALE;
+    float tileU     = (uv.x - tileLeft) / TILE_SCALE;
+
+    // Vertical wrapping for infinite downward movement
+    float slotHeight = 1.0 / float(NUM_TILES);
+    float scrolledY  = fract(uv.y - iTime * SCROLL_SPEED);
+    float slotLocalY = fract(scrolledY * float(NUM_TILES));
+
+    // Center each tile inside its slot to create even vertical gaps
+    float fillRatio = TILE_SCALE / slotHeight;
+    float pad       = (1.0 - fillRatio) * 0.5;
+    float tileV     = (slotLocalY - pad) / fillRatio;
+
+    // Mask = 1.0 inside any rectangular tile, 0.0 outside
+    float mask = step(0.0, tileU) * step(tileU, 1.0) * 
+                 step(0.0, tileV) * step(tileV, 1.0);
+
+    // Convert pixel border thickness into tile UV units so all 4 sides match
+    vec2 tilePxSize = vec2(TILE_SCALE) * iResolution.xy;
+    vec2 borderUV   = vec2(BORDER_PX) / tilePxSize;
+
+    // Inner area mask (inside the border), then subtract from full tile mask
+    float innerMask  = step(borderUV.x, tileU) * step(tileU, 1.0 - borderUV.x) *
+                       step(borderUV.y, tileV) * step(tileV, 1.0 - borderUV.y);
+    float borderMask = mask * (1.0 - innerMask);
+
+    // Clamp UVs to [0, 1] before sampling to avoid edge artifacts
+    vec2 tileUV    = clamp(vec2(tileU, tileV), 0.0, 1.0);
+    //vec4 tileColor = texture(iChannel0, tileUV);
+
+    // ==========================================
+    // COMPOSITING
+    // ==========================================
+    //vec4 tmpColor = mix(bgColor, tileColor, mask);
+    //fragColor = mix(bgColor, tmpColor, 0.6);
+
+    vec4 tileColor = vec4(0.0);
+    if (mask > 0.0) {
+        // Only run the 30-iteration loop on pixels inside a tile
+        vec4 orig = texture(iChannel0, tileUV);
+        vec4 ascii = computeAscii(tileUV);
+        tileColor = mix(orig, ascii, 0.6);
+        //tileColor = computeAscii(tileUV);
+    }
+
+    vec4 tmpColor = mix(bgColor, tileColor, mask);
+    fragColor = mix(bgColor, tmpColor, 0.7);
+
+    // Draw the white outline on top using BORDER_COLOR.a as its opacity
+    fragColor = mix(fragColor, vec4(BORDER_COLOR.rgb, 1.0), borderMask * BORDER_COLOR.a);
+
+
+
+
+    // =========================================================================
+    // PART 3: MUSIC SYNC & FLASH FX
+    // =========================================================================
+
+    // MUSIC_VIDEO__MOD
+    float colorTimer = floor(iTime * 2.0); 
+
+    vec3 flashColor = vec3(
+        rand(colorTimer),           
+        rand(colorTimer + 10.0),    
+        rand(colorTimer + 20.0)     
+    );
+
+    // Add the flash to the transformed screen
+    vec3 finalColor = fragColor.rgb + (flashColor * iMusicSync2 * 1.2);
+
+    // Output the final mixed color
+    fragColor = vec4(finalColor, fragColor.a); 
+
+    // =========================================================================
+    // PART 4: WAVE FUNCTION
+    // =========================================================================
+
+    // Define your colors (Normalized from 0-255 to 0.0-1.0)
+    vec3 MAGENTA = vec3(250.0, 34.0, 197.0) / 255.0;
+    vec3 GREEN   = vec3(8.0, 240.0, 124.0) / 255.0;
+    vec3 CYAN    = vec3(8.0, 224.0, 240.0) / 255.0;
+    vec3 GOLD    = vec3(240.0, 224.0, 8.0) / 255.0;
+    vec3 PURPLE  = vec3(187.0, 34.0, 250.0) / 255.0;
+    vec3 WHITE   = vec3(1.0, 1.0, 1.0);
+    
+    // Calculate accurate Y offsets accounting for OpenGL's bottom-up coordinate system
+    //float yTop    = iResolution.y - 60.0;   // 60 pixels from the top
+    //float yBottom = iResolution.y - 1000.0; // 1410 pixels from the top (30 from bottom on 1440p)
+    //float yBottom = iResolution.y - 1410.0; // 1410 pixels from the top (30 from bottom on 1440p)
+
+    float yTop    = 1350.0;   // 60 pixels from the top
+    float yBottom = 45.0; // 1410 pixels from the top (30 from bottom on 1440p) 
+
+    finalColor = vec3(0.0);
+    float freq = 0.02; // From your python code
+    
+    // --- COOL FACTOR: TIME SCROLLING ---
+    // Multiplying time creates an offset so the waves visibly "flow" across the screen
+    float speed = iTime * 5.0;
+
+    // Additive blending: Adding the colors together means where they overlap, they blend brightly to white
+    //finalColor += drawAudioWave(fragCoord, u_amp_top.x, yTop, MAGENTA, freq, speed * 1.5);
+    //finalColor += drawAudioWave(fragCoord, u_amp_top.y, yTop, GREEN,   freq, speed * 1.2);
+    //finalColor += drawAudioWave(fragCoord, u_amp_top.z, yTop, CYAN,    freq, speed * 1.0);
+    
+    // --- BOTTOM WAVES ---
+    // Use negative speed to make bottom waves flow in the opposite direction for contrast!
+    finalColor += drawAudioWave(fragCoord, u_amp_bottom.x*2.0, yBottom, MAGENTA, freq, speed * -3.0);
+    finalColor += drawAudioWave(fragCoord, u_amp_bottom.y*2.0, yBottom, GREEN, freq, speed * -3.2);
+    finalColor += drawAudioWave(fragCoord, u_amp_bottom.z*2.0, yBottom, CYAN, freq, speed * -3.5);
+
+    // Optional: Tone-mapping to prevent the glowing hot spots from burning out entirely
+    finalColor = finalColor / (1.0 + finalColor * 0.2); 
+
+    // Add the wave to the screen
+    finalColor = fragColor.rgb + finalColor;
+
+    // Output the final mixed color
+    fragColor = vec4(finalColor, fragColor.a); 
+
+
+    // =========================================================================
+    // PART 6: AUDIO SPECTRUM 2
+    // =========================================================================
+
+    // Set exactly where you want the CENTER of the visualizer (in pixels).
+    // X = middle of screen. Y = 100 pixels up from the bottom.
+    vec2 TARGET_POS = vec2(iResolution.x * 0.5, 60.0); 
+    
+    // Set exactly how large you want the visualizer to be (in pixels).
+    // X = full width of screen. Y = restricted to 100 pixels tall.
+    vec2 TARGET_SIZE = vec2(iResolution.x, 240.0);
+    
+    // Remap the UVs based on our targets
+    uv = (uv - (TARGET_POS / iResolution.xy)) * (iResolution.xy / TARGET_SIZE) + 0.5;
+    uv.y = 1.0 - uv.y;
+
+    
+    // Because the math in this shader stretches lines to infinity, 
+    // we need to "cut off" the rendering if the pixels are outside our 100px box.
+    //if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    //    fragColor = vec4(0.0, 0.0, 0.0, 0.0); // Output transparent black
+    //    return;
+    //}
+
+
+    c = 4.0;
+    vec3 color = vec3(1.0);
+    color.z = bump(c * (uv.x - 0.75));
+    color.y = bump(c * (uv.x - 0.5));
+    color.x = bump(c * (uv.x - 0.25));
+	
+    float line = abs(0.02 / abs(0.5-uv.y) );
+    uv.y = abs( uv.y - 0.5 );
+	
+    vec4 soundWave = texture( iChannel3, vec2(abs(0.5-uv.x)+0.005, uv.y) ).rrrr;
+    color *= line * (1.0 - 2.0 * abs( 0.5 - uv.xxx ) + pow( soundWave.y, 10.0 ) * 50.0 );
+	
+    fragColor = fragColor + vec4(color, 0.0); 
+}

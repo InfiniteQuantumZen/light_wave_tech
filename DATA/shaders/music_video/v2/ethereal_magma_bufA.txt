@@ -1,0 +1,84 @@
+#define ccos(t,k) tanh(cos(t)*k)/tanh(k)
+#define r2d(a) mat2(cos(a),-sin(a),sin(a),cos(a))
+#define hue(t) 0.5+0.5*cos((t)*vec3(0.6,0.7,0.8)+vec3(0.7,0.9,1))
+#define PI 3.14159265
+
+
+float kika(vec3 p, float niter,float s){
+   vec4 q = vec4(p - 1., 1.);
+
+  for(float i = 0.; i < niter; i++) {
+    q.xyz = abs(q.xyz + 1.) - 1.;
+    q /= clamp(dot(q.xyz, q.xyz), .25, 1.);
+    q *= s;
+  }
+
+  float ks = (length(q.xy) - 1.5) / q.w;
+  return ks;
+}
+
+vec2 turb(vec2 p){
+    mat2 rot = r2d(2.4);
+    float fr =2.;
+    for( float i = 0.; i<6.; i++){
+      float de= fr*(p*rot).x;
+      p+= rot[0]*cos(de+iTime)*0.2;
+      rot*=r2d(2.4);
+      fr*=2.;
+    }
+      return p;
+}
+
+vec4 map(vec3 p) {
+  vec3 col =hue(p.z*10.+iTime+12.);
+
+  p.xy= turb(p.xy);
+
+  p.xz*= r2d(iTime);
+  p.xy*= r2d(iTime);
+
+  float ks = kika(p,5.,2.);
+  p.xy= fract(p.xy)-.5;
+
+  float d = length(p)-.4;
+
+  d = max(d,ks);
+  d= abs(d)-.01;
+  d= d*0.5+0.01;
+
+  return vec4(col,d);
+}
+
+vec3 trace(vec2 uv,vec3 ro, vec3 rd){
+
+  vec3 acol= vec3(0.),p=ro;
+  for(int i = 0; i<128; i++){
+    vec4 d = map(p);
+    acol+= d.rgb/d.w;
+    p+=rd*d.w;
+  }
+  return tanh(acol*0.0004);
+}
+
+void mainImage( out vec4 fragColor, in vec2 fragCoord )
+{
+    vec2 uv = (fragCoord-.5*iResolution.xy)/min(iResolution.x,iResolution.y);
+
+    float localTime = mod(iTime, 6.0);    
+
+    //float t = iTime*0.1;
+    float t = localTime*0.1;
+
+    float lerp = tanh(cos(t*PI)*PI);
+
+    lerp= lerp*.5+.5;
+    
+    uv*=mix(5.,1.,lerp);
+
+    vec3 ro = vec3(0.,0.,-1.);
+    vec3 rd = normalize(vec3(uv,1.));
+
+    vec3 col = trace(uv,ro,rd);
+
+    fragColor = vec4(col,1.0);
+}

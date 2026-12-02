@@ -84,4 +84,53 @@ void mainImage( out vec4 O, vec2 u )
 # endif
     
     O = coreColor + sqrt(O);                                                  // to sRGB
+
+
+
+    vec2 uv = u / iResolution.xy;
+    //uv.y = 1.0 - uv.y;
+    // ==========================================
+    // LAYER 1: FULLSCREEN BACKGROUND ("AS IS")
+    // ==========================================
+    vec4 bgColor = O;
+
+    // ==========================================
+    // LAYER 2: RIGHT-SIDE INFINITE CAROUSEL
+    // ==========================================
+    // Constraint: NUM_TILES * TILE_SCALE must be <= 1.0
+    // (At 3440x1440: 4 tiles @ 0.20 = 688x288 px each, with 72 px gaps)
+    const int   NUM_TILES    = 4;
+    const float TILE_SCALE   = 0.25;
+    const float MARGIN_RIGHT = 0.37;  // 2% padding from right edge (~69 px)
+    const float SCROLL_SPEED = 0.08;  // Full loops per second (positive = downward)
+
+    // Horizontal bounds on the right side of the screen
+    float tileRight = 1.0 - MARGIN_RIGHT;
+    float tileLeft  = tileRight - TILE_SCALE;
+    float tileU     = (uv.x - tileLeft) / TILE_SCALE;
+
+    // Vertical wrapping for infinite downward movement
+    float slotHeight = 1.0 / float(NUM_TILES);
+    float scrolledY  = fract(uv.y - iTime * SCROLL_SPEED);
+    float slotLocalY = fract(scrolledY * float(NUM_TILES));
+
+    // Center each tile inside its slot to create even vertical gaps
+    float fillRatio = TILE_SCALE / slotHeight;
+    float pad       = (1.0 - fillRatio) * 0.5;
+    float tileV     = (slotLocalY - pad) / fillRatio;
+
+    // Mask = 1.0 inside any rectangular tile, 0.0 outside
+    float mask = step(0.0, tileU) * step(tileU, 1.0) * 
+                 step(0.0, tileV) * step(tileV, 1.0);
+
+    // Clamp UVs to [0, 1] before sampling to avoid edge artifacts
+    vec2 tileUV    = clamp(vec2(tileU, tileV), 0.0, 1.0);
+    vec4 tileColor = texture(iChannel0, tileUV);
+
+    // ==========================================
+    // COMPOSITING
+    // ==========================================
+    vec4 tmpColor = mix(bgColor, tileColor, mask);
+    O = mix(bgColor, tmpColor, 0.9);
+
 }

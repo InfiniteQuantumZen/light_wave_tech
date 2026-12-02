@@ -1,0 +1,134 @@
+// Neon Honeycombs
+// By Noztol
+
+#define MAX_STEPS 100
+#define MAX_DIST 50.0
+#define SURF_DIST 0.001
+#define Z_SPACING 2.0 // Increased distance between layers for safer turns
+
+// stupid global b\c it was easier if
+// glowing could grow.
+vec3 glow = vec3(0.0);
+
+
+float hash31(vec3 p3) {
+    p3  = fract(p3 * .1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+// Hexagon grid system
+vec4 HexCoords(vec2 uv) {
+    vec2 r = vec2(1.0, 1.7320508);
+    vec2 h = r * 0.5;
+    
+    vec2 a = mod(uv, r) - h;
+    vec2 b = mod(uv - h, r) - h;
+    
+    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+    vec2 id = uv - gv;
+    
+    return vec4(gv, id);
+}
+
+// make camera wobble but go through
+// center of hexagon
+vec2 getCameraXY(float z) {
+    float segment = floor(z / Z_SPACING);
+    float fraction = fract(z / Z_SPACING);
+    
+    // Z depths of the current and next layer
+    float zA = segment * Z_SPACING;
+    float zB = (segment + 1.0) * Z_SPACING;
+    
+    // wandering path
+    vec2 targetA = vec2(sin(zA * 0.2) * 2.5, cos(zA * 0.15) * 2.0);
+    vec2 targetB = vec2(sin(zB * 0.2) * 2.5, cos(zB * 0.15) * 2.0);
+    
+    vec2 centerA = HexCoords(targetA * 1.5).zw / 1.5;
+    vec2 centerB = HexCoords(targetB * 1.5).zw / 1.5;
+    
+    //  glide from one center to the next
+    float blend = smoothstep(0.15, 0.85, fraction);
+    
+    return mix(centerA, centerB, blend);
+}
+
+float HexDist(vec2 p) {
+    p = abs(p);
+    return max(p.x, dot(p, normalize(vec2(1.0, 1.7320508))));
+}
+
+// Main Distance Function
+float GetDist(vec3 p) {
+    // Make the hex grid
+    vec4 hc = HexCoords(p.xy * 1.5); 
+    float hDist = HexDist(hc.xy);
+    
+    // Hollow out the hexagons
+    float borderDist = abs(hDist - 0.5) - 0.04;
+    
+
+    float zLocal = fract(p.z / Z_SPACING + 0.5) - 0.5;
+    float zDist = abs(zLocal) - 0.05; 
+    
+    // Physical intersection of walls and rings
+    float d = max(borderDist, zDist);
+    
+    // Clockwise glow movement
+    float angle = atan(hc.x, hc.y); 
+    float normAngle = (angle + 3.141592) / 6.283185; 
+    
+    // Unique ID for color and animation offset
+    vec3 cellID = vec3(hc.zw, floor((p.z + Z_SPACING * 0.5) / Z_SPACING));
+    float offset = hash31(cellID); 
+    
+    float drawSpeed = 1.5;
+    float draw = fract(normAngle - iTime * drawSpeed + offset);
+    float trail = smoothstep(0.4, 1.0, draw);
+    
+    // Neon Colors shifting with depth and XY position
+    vec3 baseCol = 0.5 + 0.5 * cos(iTime * 0.5 + cellID.z * 0.4 + cellID.x * 0.2 + vec3(0, 2, 4));
+    
+    // Accumulate the volumetric glow
+    glow += baseCol * (0.003 / (d * d + 0.001)) * trail;
+    
+    return d * 0.8; 
+}
+
+void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
+    vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+    float t = iTime * 0.6;
+    
+    // Get Z positions
+    float camZ = t * 2.0;
+    float lookZ = camZ + 1.5; 
+    
+    vec3 ro = vec3(getCameraXY(camZ), camZ);
+    vec3 lookAt = vec3(getCameraXY(lookZ), lookZ);
+    
+    // camera coordinate system
+    vec3 f = normalize(lookAt - ro);
+    vec3 r = normalize(cross(vec3(0, 1, 0), f));
+    vec3 u = cross(f, r);
+    
+    vec3 rd = normalize(f + uv.x * r + uv.y * u);
+
+    
+    float d0 = 0.0;
+    for(int i = 0; i < 80; i++) {
+        vec3 p = ro + rd * d0;
+        float dS = GetDist(p);
+        d0 += dS;
+        if(d0 > MAX_DIST || abs(dS) < SURF_DIST) break;
+    }
+
+
+    vec3 col = vec3(0.0);
+    col += glow * 0.06;
+    col = mix(col, vec3(0.02, 0.0, 0.05), 1.0 - exp(-0.015 * d0 * d0));
+    col = col / (1.0 + col);
+    col = pow(col, vec3(1.0 / 2.2));
+
+    fragColor = vec4(col, 1.0);
+}

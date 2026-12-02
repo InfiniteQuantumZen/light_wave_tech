@@ -157,6 +157,10 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
 	result.b = result.g * 0.5 ;
 	fragColor = result;
 
+    // layer original 0.4 transparency
+    vec4 coreColor = texture(iChannel0, uv);
+    fragColor.rgb = mix(fragColor.rgb, coreColor.rgb, 0.4);
+
     // =========================================================================
     // PART 4: WAVE FUNCTION
     // =========================================================================
@@ -306,5 +310,96 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
     color *= line * (1.0 - 2.0 * abs( 0.5 - uv.xxx ) + pow( soundWave.y, 10.0 ) * 50.0 );
 	
     fragColor = fragColor + vec4(color, 0.0); 
+
+
+
+    uv.y = 1.0 - uv.y;
+    // ==========================================
+    // LAYER 1: FULLSCREEN BACKGROUND ("AS IS")
+    // ==========================================
+    vec4 bgColor = fragColor;
+
+    // ==========================================
+    // LAYER 2: RIGHT-SIDE INFINITE CAROUSEL
+    // ==========================================
+    // Constraint: NUM_TILES * TILE_SCALE must be <= 1.0
+    // (At 3440x1440: 4 tiles @ 0.20 = 688x288 px each, with 72 px gaps)
+    const int   NUM_TILES    = 4;
+    const float TILE_SCALE   = 0.20;
+    const float MARGIN_RIGHT = 0.02;  // 2% padding from right edge (~69 px)
+    const float SCROLL_SPEED = 0.15;  // Full loops per second (positive = downward)
+
+    // Horizontal bounds on the right side of the screen
+    float tileRight = 1.0 - MARGIN_RIGHT;
+    float tileLeft  = tileRight - TILE_SCALE;
+    float tileU     = (uv.x - tileLeft) / TILE_SCALE;
+
+    // Vertical wrapping for infinite downward movement
+    float slotHeight = 1.0 / float(NUM_TILES);
+    float scrolledY  = fract(uv.y - iTime * SCROLL_SPEED);
+    float slotLocalY = fract(scrolledY * float(NUM_TILES));
+
+    // Center each tile inside its slot to create even vertical gaps
+    float fillRatio = TILE_SCALE / slotHeight;
+    float pad       = (1.0 - fillRatio) * 0.5;
+    float tileV     = (slotLocalY - pad) / fillRatio;
+
+    // Mask = 1.0 inside any rectangular tile, 0.0 outside
+    float mask = step(0.0, tileU) * step(tileU, 1.0) * 
+                 step(0.0, tileV) * step(tileV, 1.0);
+
+    // Clamp UVs to [0, 1] before sampling to avoid edge artifacts
+    vec2 tileUV    = clamp(vec2(tileU, tileV), 0.0, 1.0);
+    vec4 tileColor = texture(iChannel0, tileUV);
+
+    // ==========================================
+    // COMPOSITING
+    // ==========================================
+    vec4 tmpColor = mix(bgColor, tileColor, mask);
+    fragColor = mix(bgColor, tmpColor, 0.4);
+
+
+
+    // ==========================================
+    // LAYER 1: FULLSCREEN BACKGROUND ("AS IS")
+    // ==========================================
+    bgColor = fragColor;
+
+    // ==========================================
+    // LAYER 2: LEFT-SIDE INFINITE CAROUSEL
+    // ==========================================
+    // Constraint: NUM_TILES * TILE_SCALE must be <= 1.0
+    // (At 3440x1440: 4 tiles @ 0.20 = 688x288 px each, with 72 px gaps)
+    const float MARGIN_LEFT = 0.78;  // 2% padding from right edge (~69 px)
+
+    // Horizontal bounds on the right side of the screen
+    tileRight = 1.0 - MARGIN_LEFT;
+    tileLeft  = tileRight - TILE_SCALE;
+    tileU     = (uv.x - tileLeft) / TILE_SCALE;
+
+    // Vertical wrapping for infinite downward movement
+    slotHeight = 1.0 / float(NUM_TILES);
+    scrolledY  = fract(uv.y - iTime * SCROLL_SPEED);
+    slotLocalY = fract(scrolledY * float(NUM_TILES));
+
+    // Center each tile inside its slot to create even vertical gaps
+    fillRatio = TILE_SCALE / slotHeight;
+    pad       = (1.0 - fillRatio) * 0.5;
+    tileV     = (slotLocalY - pad) / fillRatio;
+
+    // Mask = 1.0 inside any rectangular tile, 0.0 outside
+    mask = step(0.0, tileU) * step(tileU, 1.0) * 
+           step(0.0, tileV) * step(tileV, 1.0);
+
+    // Clamp UVs to [0, 1] before sampling to avoid edge artifacts
+    tileUV    = clamp(vec2(tileU, tileV), 0.0, 1.0);
+    tileColor = texture(iChannel0, tileUV);
+
+    // ==========================================
+    // COMPOSITING
+    // ==========================================
+    tmpColor = mix(bgColor, tileColor, mask);
+    fragColor = mix(bgColor, tmpColor, 0.4);
+
 
 }

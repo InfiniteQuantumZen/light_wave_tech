@@ -1,3 +1,55 @@
+vec4 hash4(vec4 X) {
+    uvec4 x = floatBitsToUint(X);
+    x = ((x >> 8U) ^ x.yzwx) * 11111111U;
+    x = ((x >> 8U) ^ x.yzwx) * 11111111U;
+    x = ((x >> 8U) ^ x.yzwx) * 11111111U;
+    x = ((x >> 8U) ^ x.yzwx) * 11111111U;
+    return vec4(x) / float(0xffffffffU);
+}
+
+vec2 getMoshUV(vec2 uv, float time) {
+    vec2 cellMin = vec2(0.0);
+    vec2 cellSize = vec2(1.0);
+    vec2 cellCoord = uv;
+
+    // 8-level binary space partition (alternating X and Y splits)
+    for (int i = 0; i < 8; i++) {
+        int axis = i % 2;
+        float fc = fract(cellCoord[axis]);
+        float split = hash4(vec4(floor(cellCoord), floor(time * 7.0), float(i))).x;
+
+        if (fc < split) {
+            cellCoord[axis] = floor(cellCoord[axis]) * 2.0 + fc / split;
+            cellSize[axis] *= split;
+        } else {
+            cellCoord[axis] = floor(cellCoord[axis]) * 2.0 + 1.0 + (fc - split) / (1.0 - split);
+            cellMin[axis] += split * cellSize[axis];
+            cellSize[axis] *= (1.0 - split);
+        }
+    }
+
+    // Scale UVs around each rectangle's center
+    vec2 cellCenter = cellMin + cellSize * 0.5;
+    float zoom = 1.0 + max(0.0, hash4(vec4(floor(cellCoord), 1.0, 1.0)).y - 0.5);
+    vec2 moshUV = (uv - cellCenter) * zoom + cellCenter;
+
+    // --- Center protection ---
+    float safePercent = 0.7; // 0.0 = none, 0.7 = center 70% unaffected, 1.0 = all
+    float feather = 0.1;     // 0.0 for a hard edge, > 0.0 for a smooth transition
+
+    // Pick ONE of these distance shapes:
+    // 1) Rectangular safe zone (matches the boxy screen/glitch shape):
+    //float dist = max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0;
+    // 2) Circular/oval safe zone:
+    float dist = length(uv - 0.5) * 2.0;
+
+    float mask = smoothstep(safePercent, safePercent + feather, dist);
+    return mix(uv, moshUV, mask);
+}
+
+
+
+
 // --- SDF Helper Functions ---
 
 // Calculates distance to a line segment (x) and the 1D distance ALONG the segment (y)
@@ -172,13 +224,79 @@ float rand(float seed) {
 
 void mainImage( out vec4 fragColor, in vec2 fragCoord )
 {
+    // Define your colors (Normalized from 0-255 to 0.0-1.0)
+    vec3 MAGENTA = vec3(250.0, 34.0, 197.0) / 255.0;
+    vec3 GREEN   = vec3(8.0, 240.0, 124.0) / 255.0;
+    vec3 CYAN    = vec3(8.0, 224.0, 240.0) / 255.0;
+    vec3 GOLD    = vec3(240.0, 224.0, 8.0) / 255.0;
+    vec3 PURPLE  = vec3(187.0, 34.0, 250.0) / 255.0;
+    vec3 WHITE   = vec3(1.0, 1.0, 1.0);
+
+    // =========================================================================
+    // CONFIGURABLE BEZEL
+    // =========================================================================
+
+    // Clamp your audio sync value so it never exceeds 1.0 (or goes below 0.0)
+    // NOT USED AT THE MOMENT float bezelIntensity1 = clamp(iMusicSync0, 0.0, 1.0);
+    // NOT USED AT THE MOMENT float bezelIntensity2 = clamp(iMusicSync1, 0.0, 1.0);
+    // NOT USED AT THE MOMENT float bezelIntensity3 = clamp(iMusicSync2, 0.0, 1.0);
+    // NOT USED AT THE MOMENT vec3 bezelColor1 = MAGENTA * bezelIntensity1;
+    // NOT USED AT THE MOMENT vec3 bezelColor2 = CYAN * bezelIntensity2;
+    // NOT USED AT THE MOMENT vec3 bezelColor3 = GREEN * bezelIntensity3;
+    
+
+    float OUTER_BEZEL_WIDTH = 2.0;     // Outer rim
+    float MID_BEZEL_WIDTH   = 2.0;     // Middle rim    
+    float INNER_BEZEL_WIDTH = 6.0;     // Inner rim
+
+    // Calculate cumulative distances from the edge of the screen
+    float BOUND_1 = OUTER_BEZEL_WIDTH;
+    float BOUND_2 = BOUND_1 + MID_BEZEL_WIDTH;
+    float BOUND_3 = BOUND_2 + INNER_BEZEL_WIDTH; // This is the total thickness of all 3 combined
+
+    // OUTER Bezel COLOR
+    float colorTimerBezel = floor(iTime * 2.0);
+    vec3 flashColorBezel = vec3(
+        rand(colorTimerBezel + 0.0),
+        rand(colorTimerBezel + 10.0),
+        rand(colorTimerBezel + 20.0)
+    );
+
+    // 1. Draw the OUTER Bezel (0 to 20px)
+    if (fragCoord.x < BOUND_1 || fragCoord.x > iResolution.x - BOUND_1 ||
+        fragCoord.y < BOUND_1 || fragCoord.y > iResolution.y - BOUND_1) {
+        fragColor = vec4(flashColorBezel * iMusicSync2*1.2, 1.0);
+        return;
+    }
+
+    // 2. Draw the MIDDLE Bezel (20px to 30px)
+    if (fragCoord.x < BOUND_2 || fragCoord.x > iResolution.x - BOUND_2 ||
+        fragCoord.y < BOUND_2 || fragCoord.y > iResolution.y - BOUND_2) {
+        fragColor = vec4(flashColorBezel * iMusicSync0*1.2, 1.0);
+        return;
+    }
+ 
+    // 3. Draw the INNER Bezel (30px to 40px)
+    if (fragCoord.x < BOUND_3 || fragCoord.x > iResolution.x - BOUND_3 ||
+        fragCoord.y < BOUND_3 || fragCoord.y > iResolution.y - BOUND_3) {
+        fragColor = vec4(flashColorBezel * iMusicSync1*1.2, 1.0);
+        return;
+    }
+
+    // 4. Map coordinates for the INNER RENDER SCREEN
+    // We remap the inner area back to the full 0 -> iResolution range, 
+    // shrinking it proportionally past ALL THREE bezel frames.
+    vec2 innerRes = iResolution.xy - 2.0 * BOUND_3;
+    vec2 vCoord = (fragCoord - vec2(BOUND_3)) * (iResolution.xy / innerRes);
+
 
     // =========================================================================
     // PART 1: CIRCUIT
     // =========================================================================
 
     // Adjust UVs so 0,0 is the center, and y goes from -1 to 1 (maintains aspect ratio)
-    vec2 uv = (fragCoord * 2.0 - iResolution.xy) / iResolution.y;
+    // NOTE: We now use vCoord instead of fragCoord
+    vec2 uv = (vCoord * 2.0 - iResolution.xy) / iResolution.y;
 
     vec3 finalCircuitColor = vec3(0.0);
     vec3 baseColor = vec3(1, 0.95, 1.0); // Bright white/cyan aesthetic
@@ -188,11 +306,6 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     
     // =========================================================================
     // --- USER ADJUSTABLE CIRCUIT PLACEMENT ---
-    // Modify these variables to push the circuits further toward the edges.
-    // For a 3440x1440 ultrawide, an offset of ~1.2 pushes the innermost parts 
-    // of the circuitry to exactly about 700 pixels from the left/right edges.
-    // Feel free to tweak this value! (Higher = further away from the center).
-    // =========================================================================
     float circuitOffsetX = 2.50;  // Pushes circuits horizontally outwards
     float circuitOffsetY = 0.55;  // Pushes circuits vertically (if you ever need it)
 
@@ -204,41 +317,29 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
         if(i == 1 || i == 3) qUV.x = -qUV.x;
         if(i == 2 || i == 3) qUV.y = -qUV.y;
         
-        // Apply the push-out offsets AFTER mirroring.
-        // This causes the coordinates evaluated for every quadrant to be shifted 
-        // outward, organically shortening the lines as they bleed off-screen.
         qUV.x -= circuitOffsetX;
         qUV.y -= circuitOffsetY;
         
-        // Stagger the drawing times based on quadrant
         float qDelay = float(i) * 1.5;
         
-        // For half of the quadrants, reverse the path direction to make it look organic
         if (i == 1 || i == 2) {
-             // Trace 1 (Horizontal dominant) - Reversed
              finalCircuitColor += renderCircuit(qUV, vec2(2.0, 0.4), vec2(1.0, 0.4), vec2(0.8, 0.2), vec2(0.3, 0.2), qDelay + 0.0, baseColor, localTime);
-             // Trace 2 (Top side, corner) - Reversed
              finalCircuitColor += renderCircuit(qUV, vec2(0.2, 0.6), vec2(0.7, 0.6), vec2(0.9, 0.8), vec2(1.6, 0.8), qDelay + 0.5, baseColor, localTime);
-             // Trace 3 (Vertical dominant) - Reversed
              finalCircuitColor += renderCircuit(qUV, vec2(1.0, 1.1), vec2(1.0, 0.7), vec2(1.2, 0.5), vec2(1.2, 0.1), qDelay + 1.0, baseColor, localTime);
         } else {
-             // Trace 1 (Horizontal dominant, features 45 deg angles)
              finalCircuitColor += renderCircuit(qUV, vec2(0.3, 0.2), vec2(0.8, 0.2), vec2(1.0, 0.4), vec2(2.0, 0.4), qDelay + 0.0, baseColor, localTime);
-             // Trace 2 (Top side, corner, features 45 deg angles)
              finalCircuitColor += renderCircuit(qUV, vec2(1.6, 0.8), vec2(0.9, 0.8), vec2(0.7, 0.6), vec2(0.2, 0.6), qDelay + 0.5, baseColor, localTime);
-             // Trace 3 (Vertical dominant, features 45 deg angles)
              finalCircuitColor += renderCircuit(qUV, vec2(1.2, 0.1), vec2(1.2, 0.5), vec2(1.0, 0.7), vec2(1.0, 1.1), qDelay + 1.0, baseColor, localTime);
         }
     }
 	
     // =========================================================================
-    // PART 1: EXACT ROTOZOOM EMULATION WITH DYNAMIC PIVOTS
+    // PART 2: EXACT ROTOZOOM EMULATION WITH DYNAMIC PIVOTS
     // =========================================================================
 
     // Divide the screen coordinates by the TEXTURE'S resolution
-    uv = fragCoord / iResolution.xy;
-    // Flip Y to match Pygame's coordinate system perfectly
-    //uv.y = 1.0 - uv.y;
+    // NOTE: We now use vCoord instead of fragCoord
+    uv = vCoord / iResolution.xy;
     
     // Convert UV to exact screen pixels (This prevents Ultrawide distortion)
     vec2 px = uv * iResolution.xy;
@@ -256,8 +357,6 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     float bbox_h = u_target_size.x * abs(s) + u_target_size.y * abs(c);
 
     // --> THE SECRET SAUCE MULTIPLIER <--
-    // If u_pivot is (0.5, 0.5), it perfectly centers the bounding box (Glitch 1).
-    // If u_pivot is (0.0, 0.0), it hinges violently from the top left (Glitch 2).
     vec2 bbox_pivot = vec2(bbox_w, bbox_h) * u_pivot;
 
     // Shift relative to the chosen pivot
@@ -277,31 +376,52 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
 
     uv = final_uv;
     // =========================================================================
+
+    vec4 texColor1;
     
-    // Output the distorted texture from Buffer A
-    //fragColor = texture(iChannel0, final_uv);
+    if (u_enable_outro) {
+        texColor1 = texture(iChannel0, final_uv);
+        vec4 texColor2 = texture(outroTexture, final_uv);
+        fragColor.rgb = mix(texColor1.rgb, texColor2.rgb, texColor2.a);
 
-    vec4 texColor1 = texture(iChannel0, final_uv);
-    vec2 uv_console = fragCoord / iResolution.xy;
-    uv_console.y = 1.0 - uv_console.y;
-    vec4 texColor2 = texture(iChannel20, uv_console);
-    fragColor.rgb = max(texColor1.rgb, texColor2.rgb);
+        vec2 uv_console_mask = final_uv;
+        uv_console_mask.y = 1.0 - uv_console_mask.y;    
+        texColor2 = texture(iChannel21, uv_console_mask);  
+        fragColor.rgb = mix(fragColor.rgb, texColor2.rgb, texColor2.a);
 
-    vec2 uv_console_mask = final_uv;
-    uv_console_mask.y = 1.0 - uv_console_mask.y;    
-    vec4 texColor3 = texture(iChannel21, uv_console_mask);
+        vec2 uv_console = vCoord / iResolution.xy;
+        uv_console.y = 1.0 - uv_console.y;
+        texColor2 = texture(iChannel20, uv_console);
+        fragColor.rgb = max(fragColor.rgb, texColor2.rgb);
+    }
+    else {
+        if (u_enable_effect_1) {
+            vec2 moshUV = getMoshUV(uv, iTime);
+            texColor1 = texture(iChannel0, moshUV);
+        }
+        else {
+            texColor1 = texture(iChannel0, final_uv);
+        }
+    
+        vec2 uv_console_mask = final_uv;
+        uv_console_mask.y = 1.0 - uv_console_mask.y;    
+        vec4 texColor2 = texture(iChannel21, uv_console_mask);  
+        fragColor.rgb = mix(texColor1.rgb, texColor2.rgb, texColor2.a);
 
-    fragColor.rgb = mix(fragColor.rgb, texColor3.rgb, texColor3.a);
-    //fragColor.a = max(fragColor.a, texColor3.a);
-    //mix(texColor1, texColor2, 0.4);
+        // NOTE: We now use vCoord instead of fragCoord
+        vec2 uv_console = vCoord / iResolution.xy;
+        uv_console.y = 1.0 - uv_console.y;
+        vec4 texColor3 = texture(iChannel20, uv_console);
+        fragColor.rgb = max(fragColor.rgb, texColor3.rgb);
 
+        fragColor = vec4(fragColor.rgb + finalCircuitColor, 1.0);
 
-    fragColor = vec4(fragColor.rgb + finalCircuitColor, 1.0);
-
-    // we need to "cut off" the rendering if the pixels are outside our 100px box.
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-        fragColor = vec4(0.0, 0.0, 0.0, 0.0); // Output transparent black
-        return;
+        // we need to "cut off" the rendering if the pixels are outside our 100px box.
+        // (This operates completely unaffected inside the inner bezel constraints)
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+            fragColor = vec4(0.0, 0.0, 0.0, 0.0); // Output transparent black
+            return;
+        }
     }
 
     // MUSIC_VIDEO__MOD
@@ -320,27 +440,19 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     fragColor = vec4(finalColor, fragColor.a); 
 
     // --- UNIVERSAL FLASH TO WHITE (FIXED TIMING) ---
-    // 1. Define exactly how long this animation should take (e.g., 2.5 seconds)
     float transitionTime = 1.0; 
 
-    // 2. Create a timer that stays at 0.0 for the whole video, 
-    // but starts counting up exactly 'transitionTime' seconds before the end.
     float triggerTime = iEndTime - transitionTime;
     float tFlash = clamp(iTime - triggerTime, 0.0, transitionTime);
 
-    // 3. Run your exact same math, but scale it to 'transitionTime' instead of 'duration'
     float z_prog = smoothstep(0.0, transitionTime, tFlash);
     z_prog = pow(z_prog, 1.5); // Easing for accelerating zoom effect
     
     float animZ = mix(20.0, -2.0, z_prog);
     float flashAmt = 1.0 - smoothstep(-1.0, 1.0, animZ);
     
-    // 4. Mix and output
     vec3 colFlash = mix(fragColor.rgb, vec3(1.0), flashAmt);
     fragColor = vec4(colFlash, 1.0);
-
-
-
 
 
     // =========================================================================
@@ -348,38 +460,31 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     // =========================================================================
 
     // Define your colors (Normalized from 0-255 to 0.0-1.0)
-    vec3 MAGENTA = vec3(250.0, 34.0, 197.0) / 255.0;
-    vec3 GREEN   = vec3(8.0, 240.0, 124.0) / 255.0;
-    vec3 CYAN    = vec3(8.0, 224.0, 240.0) / 255.0;
-    vec3 GOLD    = vec3(240.0, 224.0, 8.0) / 255.0;
-    vec3 PURPLE  = vec3(187.0, 34.0, 250.0) / 255.0;
-    vec3 WHITE   = vec3(1.0, 1.0, 1.0);
+    //vec3 MAGENTA = vec3(250.0, 34.0, 197.0) / 255.0;
+    //vec3 GREEN   = vec3(8.0, 240.0, 124.0) / 255.0;
+    //vec3 CYAN    = vec3(8.0, 224.0, 240.0) / 255.0;
+    //vec3 GOLD    = vec3(240.0, 224.0, 8.0) / 255.0;
+    //vec3 PURPLE  = vec3(187.0, 34.0, 250.0) / 255.0;
+    //vec3 WHITE   = vec3(1.0, 1.0, 1.0);
     
-    // Calculate accurate Y offsets accounting for OpenGL's bottom-up coordinate system
-    //float yTop    = iResolution.y - 60.0;   // 60 pixels from the top
-    //float yBottom = iResolution.y - 1000.0; // 1410 pixels from the top (30 from bottom on 1440p)
-    //float yBottom = iResolution.y - 1410.0; // 1410 pixels from the top (30 from bottom on 1440p)
-
-    float yTop    = 1350.0;   // 60 pixels from the top
-    float yBottom = 25.0; // 1410 pixels from the top (30 from bottom on 1440p) 
+    float yTop    = 1350.0;   
+    float yBottom = 25.0; 
 
     finalColor = vec3(0.0);
     float freq = 0.02; // From your python code
     
     // --- COOL FACTOR: TIME SCROLLING ---
-    // Multiplying time creates an offset so the waves visibly "flow" across the screen
     float speed = iTime * 5.0;
 
-    // Additive blending: Adding the colors together means where they overlap, they blend brightly to white
-    //finalColor += drawAudioWave(fragCoord, u_amp_top.x, yTop, MAGENTA, freq, speed * 1.5);
-    //finalColor += drawAudioWave(fragCoord, u_amp_top.y, yTop, GREEN,   freq, speed * 1.2);
-    //finalColor += drawAudioWave(fragCoord, u_amp_top.z, yTop, CYAN,    freq, speed * 1.0);
+    // NOTE: We now use vCoord instead of fragCoord
+    //finalColor += drawAudioWave(vCoord, u_amp_top.x, yTop, MAGENTA, freq, speed * 1.5);
+    //finalColor += drawAudioWave(vCoord, u_amp_top.y, yTop, GREEN,   freq, speed * 1.2);
+    //finalColor += drawAudioWave(vCoord, u_amp_top.z, yTop, CYAN,    freq, speed * 1.0);
     
     // --- BOTTOM WAVES ---
-    // Use negative speed to make bottom waves flow in the opposite direction for contrast!
-    finalColor += drawAudioWave(fragCoord, u_amp_bottom.x*2.0, yBottom, MAGENTA, freq, speed * -3.0);
-    finalColor += drawAudioWave(fragCoord, u_amp_bottom.y*2.0, yBottom, GREEN, freq, speed * -3.2);
-    finalColor += drawAudioWave(fragCoord, u_amp_bottom.z*2.0, yBottom, CYAN, freq, speed * -3.5);
+    finalColor += drawAudioWave(vCoord, u_amp_bottom.x*2.0, yBottom, MAGENTA, freq, speed * -3.0);
+    finalColor += drawAudioWave(vCoord, u_amp_bottom.y*2.0, yBottom, GREEN, freq, speed * -3.2);
+    finalColor += drawAudioWave(vCoord, u_amp_bottom.z*2.0, yBottom, CYAN, freq, speed * -3.5);
 
     // Optional: Tone-mapping to prevent the glowing hot spots from burning out entirely
     finalColor = finalColor / (1.0 + finalColor * 0.2); 
@@ -395,25 +500,11 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     // PART 6: AUDIO SPECTRUM 2
     // =========================================================================
 
-    // Set exactly where you want the CENTER of the visualizer (in pixels).
-    // X = middle of screen. Y = 100 pixels up from the bottom.
     vec2 TARGET_POS = vec2(iResolution.x * 0.5, 25.0); 
-    
-    // Set exactly how large you want the visualizer to be (in pixels).
-    // X = full width of screen. Y = restricted to 100 pixels tall.
     vec2 TARGET_SIZE = vec2(iResolution.x, 240.0);
     
     // Remap the UVs based on our targets
     uv = (uv - (TARGET_POS / iResolution.xy)) * (iResolution.xy / TARGET_SIZE) + 0.5;
-
-    
-    // Because the math in this shader stretches lines to infinity, 
-    // we need to "cut off" the rendering if the pixels are outside our 100px box.
-    //if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-    //    fragColor = vec4(0.0, 0.0, 0.0, 0.0); // Output transparent black
-    //    return;
-    //}
-
 
     c = 4.0;
     vec3 color = vec3(1.0);
@@ -428,6 +519,4 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     color *= line * (1.0 - 2.0 * abs( 0.5 - uv.xxx ) + pow( soundWave.y, 10.0 ) * 50.0 );
 	
     fragColor = fragColor + vec4(color, 0.0); 
-
-	
 }

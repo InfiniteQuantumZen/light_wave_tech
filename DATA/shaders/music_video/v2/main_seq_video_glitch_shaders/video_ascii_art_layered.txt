@@ -60,6 +60,31 @@ float bump(float x) {
 }
 
 
+vec4 computeAscii(vec2 targetUV) {
+    vec2 R = iResolution.xy;
+    vec2 S = vec2(8.0, 16.0);
+    vec2 baseU = targetUV * R;
+
+    vec4 asciiColor  = vec4(0.0);
+    vec4 colorMult   = vec4(0.4, 1.0, 0.2, 1.0);
+    vec4 fadeColor   = vec4(0.9, 0.8, 0.9, 0.0);
+    vec4 currentFade = vec4(1.0);
+
+    for (int i = 0; i < 30; i++) {
+        vec2 pastU = baseU + float(i) * vec2(0.5, -2.0);
+
+        int charIdx = 140 + int[](68,82,63,69,0,1,54,37,51,21,-27,36)
+                          [int(12.0 * texture(iChannel0, ceil(pastU / S) * S / R).r)];
+
+        vec4 charColor = texture(iChannel1, (mod(pastU, S) + vec2(4.0, 0.0)) / 256.0
+                                 + vec2(float(charIdx), float(charIdx / 16)) / 16.0).r * colorMult;
+
+        asciiColor += (1.0 - asciiColor) * currentFade * charColor;
+        currentFade *= fadeColor;
+    }
+    return asciiColor;
+}
+
 // 1. Put this function ABOVE your mainImage function
 float rand(float seed) {
     // This is the classic GLSL 1D random generator
@@ -118,7 +143,8 @@ void mainImage(out vec4 fragColor, vec2 fragCoord) {
     vec4 coreColor = texture(iChannel0, uv_console);
     vec4 texColor2 = texture(iChannel20, uv_console);
     //fragColor = texColor2;
-    fragColor = texColor2 + coreColor;
+    //fragColor = texColor2 + coreColor;
+    fragColor.rgb = mix(texColor2.rgb, coreColor.rgb, 0.4);
 
 
     vec2 uv_console_mask = final_uv;
@@ -136,7 +162,7 @@ void mainImage(out vec4 fragColor, vec2 fragCoord) {
     }
 
 
-    // =========================================================================
+    /*// =========================================================================
     // PART 2: ASCII ART TRAIL GENERATION (Replacing standard texture sample)
     // =========================================================================
     
@@ -174,7 +200,85 @@ void mainImage(out vec4 fragColor, vec2 fragCoord) {
     }
 
     // Assign the finished ASCII generation to fragColor
-    fragColor = fragColor + asciiColor;
+    fragColor = fragColor + asciiColor; */
+
+
+    // PART 2: Background ASCII
+    fragColor = fragColor + computeAscii(final_uv);
+
+
+    //uv.y = 1.0 - uv.y;
+    // ==========================================
+    // LAYER 1: FULLSCREEN BACKGROUND ("AS IS")
+    // ==========================================
+    vec4 bgColor = fragColor;
+
+    // ==========================================
+    // LAYER 2: RIGHT-SIDE INFINITE CAROUSEL
+    // ==========================================
+    // Constraint: NUM_TILES * TILE_SCALE must be <= 1.0
+    // (At 3440x1440: 4 tiles @ 0.20 = 688x288 px each, with 72 px gaps)
+    const int   NUM_TILES    = 3;
+    const float TILE_SCALE   = 0.30;
+    const float MARGIN_RIGHT = 0.35;  // 2% padding from right edge (~69 px)
+    const float SCROLL_SPEED = 0.05;  // Full loops per second (positive = downward)
+
+    // Configurable outline settings
+    const float BORDER_PX    = 2.0;                      // Outline thickness in pixels
+    const vec4  BORDER_COLOR = vec4(1.0, 1.0, 1.0, 1.0); // White (R, G, B, Alpha/Opacity)
+
+    // Horizontal bounds on the right side of the screen
+    float tileRight = 1.0 - MARGIN_RIGHT;
+    float tileLeft  = tileRight - TILE_SCALE;
+    float tileU     = (uv.x - tileLeft) / TILE_SCALE;
+
+    // Vertical wrapping for infinite downward movement
+    float slotHeight = 1.0 / float(NUM_TILES);
+    float scrolledY  = fract(uv.y - iTime * SCROLL_SPEED);
+    float slotLocalY = fract(scrolledY * float(NUM_TILES));
+
+    // Center each tile inside its slot to create even vertical gaps
+    float fillRatio = TILE_SCALE / slotHeight;
+    float pad       = (1.0 - fillRatio) * 0.5;
+    float tileV     = (slotLocalY - pad) / fillRatio;
+
+    // Mask = 1.0 inside any rectangular tile, 0.0 outside
+    float mask = step(0.0, tileU) * step(tileU, 1.0) * 
+                 step(0.0, tileV) * step(tileV, 1.0);
+
+    // Convert pixel border thickness into tile UV units so all 4 sides match
+    vec2 tilePxSize = vec2(TILE_SCALE) * iResolution.xy;
+    vec2 borderUV   = vec2(BORDER_PX) / tilePxSize;
+
+    // Inner area mask (inside the border), then subtract from full tile mask
+    float innerMask  = step(borderUV.x, tileU) * step(tileU, 1.0 - borderUV.x) *
+                       step(borderUV.y, tileV) * step(tileV, 1.0 - borderUV.y);
+    float borderMask = mask * (1.0 - innerMask);
+
+    // Clamp UVs to [0, 1] before sampling to avoid edge artifacts
+    vec2 tileUV    = clamp(vec2(tileU, tileV), 0.0, 1.0);
+    //vec4 tileColor = texture(iChannel0, tileUV);
+
+    // ==========================================
+    // COMPOSITING
+    // ==========================================
+    //vec4 tmpColor = mix(bgColor, tileColor, mask);
+    //fragColor = mix(bgColor, tmpColor, 0.6);
+
+    vec4 tileColor = vec4(0.0);
+    if (mask > 0.0) {
+        // Only run the 30-iteration loop on pixels inside a tile
+        tileColor = computeAscii(tileUV);
+    }
+
+    vec4 tmpColor = mix(bgColor, tileColor, mask);
+    fragColor = mix(bgColor, tmpColor, 1.0);
+
+    // Draw the white outline on top using BORDER_COLOR.a as its opacity
+    fragColor = mix(fragColor, vec4(BORDER_COLOR.rgb, 1.0), borderMask * BORDER_COLOR.a);
+
+
+
 
     // =========================================================================
     // PART 3: MUSIC SYNC & FLASH FX

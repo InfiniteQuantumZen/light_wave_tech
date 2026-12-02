@@ -1,0 +1,59 @@
+float PI = 3.14159;
+float TAU = 2.*3.14159;
+
+// Thanks IQ!!
+float sdSegment( in vec2 p, in vec2 a, in vec2 b )
+{
+    vec2 pa = p-a, ba = b-a;
+    float h = clamp( dot(pa,ba)/dot(ba,ba), 0.0, 1.0 );
+    return length( pa - ba*h );
+}
+
+float trigNoise3d(vec3 p) {
+  vec3 q = p;
+  float value = 0.;
+  float amp = .7; 
+  float octaves = 7.;
+  for(float i = 0.; i < octaves; i++) {
+    q.x += sin(q.y * 1.754 + i);
+    q.y += sin(q.z * 1.991 + i);
+    q.z += sin(q.x * 1.3456 + i);
+    float noiseCoord = cos(q.x) * sin(q.y) * sin(q.z);  
+    value += noiseCoord * amp; 
+    amp *= .45;  
+    q *= .45;   
+  }
+  return clamp(value * 0.9, -1.0, 1.0);
+}
+
+#define rotation(angle) mat2(cos(angle), -sin(angle), sin(angle), cos(angle))
+#define NUM_LINES 32.
+
+void mainImage( out vec4 fragColor, in vec2 fragCoord )
+{
+  vec2 uv = ( fragCoord - .5 * iResolution.xy ) / iResolution.y;
+  vec3 col = vec3(0.);
+  float tt = fract(.2 * iTime);  
+  
+  uv *= 2.;
+  uv *= rotation(PI / 4. * cos(TAU * (tt - length(uv))));
+  
+  for(float i = 1.; i <= NUM_LINES; i++){
+    float ll = uv.x;     
+    float r = .75;   
+    vec3 nyArg = vec3(i + r * sin(TAU*tt - 8.*ll), i + r * cos(TAU*tt - 8.*ll), ll);
+    float ny = .31 * trigNoise3d(.8 * nyArg);   
+    float k = 4.6;
+    float c = cos(k * ll); 
+    float e = sin(k * ll) / (.007 * sqrt(c * c + .25));   
+    float d = sign(e) * pow(abs(e), .45);
+    float env = max(0., 1. - ll * ll);
+    float vOff = .035 * (d * d * env) * ny; 
+    float lineSDF = sdSegment(uv - vec2(0., vOff), vec2(-1., 0.), vec2(1., 0.));  
+    float px = 1. / iResolution.y;
+    float smoothDist = max(abs(lineSDF), 2. * px);  
+    col += (.001) / smoothDist;
+  }
+  
+  fragColor = vec4(col, 1.0);
+}

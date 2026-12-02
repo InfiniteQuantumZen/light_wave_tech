@@ -1,0 +1,87 @@
+// wanted to try different path stuff, used a triangle wave in it
+
+#define T (iTime*2.)
+#define P(z) vec3(triwave((z)*.1 + vec2(0,11)) + tanh(3.*cos((z)*.2 + vec2(0,1))), z)
+#define R(a) mat2(cos(a+vec4(0,33,11,0)))
+#define N normalize
+
+vec2 triwave(vec2 v) {
+    return abs(mod(v, 2.) - 1.)*4.;
+}
+
+float lattice(vec3 p) {
+   float s = 2., m;
+   
+   p.yz *= .65,
+   p.xy *= R(.75);
+   p = abs(fract(p/1.5)*1.5 - .75),
+   m = min(max(p.x, p.y), min(max(p.y, p.z), max(p.x, p.z)))
+       - .2; 
+                          
+   return m;
+}
+
+vec4 lights;
+float map(vec3 p) {
+    p.xy -= P(p.z).xy;
+    
+    // above light
+    float e = .001 + .7*abs(length(p.xy - vec2(0,-1.)) ),
+          // crosses that get rotated
+          l = lattice(p),
+          // (b)umps (sine pattern texture)
+          b =  -.001*abs(dot(sin(p*64.), sin(p.yzx*64.))),
+          // (f)loor
+          f = .35 - p.y;
+          
+    // copper light and blue'ish floor
+    lights += vec4(4,2,1,0)/e + .05*vec4(1,2,4,0)/(.05+f*f);
+    
+    return min(f, min(e, l)) - b;
+}
+
+void mainImage(out vec4 o, in vec2 u) {
+    float i, s, d;
+    vec3  r = iResolution,
+          p = P(T), ro = p,
+          Z = N(P(T + 1.) - p),
+          X = N(vec3(Z.z, 0, -Z)),
+          D = N(vec3((u = (u+u-r.xy)/r.y), 1)
+            * mat3(-X, cross(X, Z), Z));
+
+    for (o *= i; i++ < 1e2;)
+        p += D*s,
+        d += s = map(p),
+        o += lights + 1./max(s, .005);
+
+
+    // normal
+    // tetrahedron technique: https://iquilezles.org/articles/normalsSDF/
+    const float h = 0.005;
+    const vec2 k = vec2(1,-1);
+    vec3 n = N(k.xyy*map( p + k.xyy*h ) + 
+               k.yyx*map( p + k.yyx*h ) + 
+               k.yxy*map( p + k.yxy*h ) + 
+               k.xxx*map( p + k.xxx*h ) );
+
+    // diffuse
+    o *= (.1 + max(dot(n, -D), 0.));
+    
+    // Thanks, @Shane:
+    // Pretty hacky faux AO.
+    o *= smoothstep(-.15, .1, map(p + n*.05));
+
+
+    // reflection march
+    vec4 ref;
+    lights = vec4(0);
+    
+    for(p += n*.015, D = reflect(D, n), s=i=0.; i++<3e1; )
+        p += D*s,
+        s = map(p),
+        ref +=  lights*d + 1./max(s, .01);
+
+    o += o*ref;
+
+    o = tanh(o/1e8/exp(d/2.));
+}

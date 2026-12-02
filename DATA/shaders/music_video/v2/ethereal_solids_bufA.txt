@@ -1,0 +1,120 @@
+// The five Platonic solids dissolving into one another
+// Hold the left button and move the mouse to orbit around the solid.
+
+#define ETHER 0.05   // smoke at rest
+#define TEMPO 1.00   // cycle speed
+#define FACES 0.35   // face glow relative to edges
+#define GLOW  1.00   // overall brightness
+#define DIST  4.00   // camera distance
+#define HOLD  3.5    // seconds on each solid (at tempo 1)
+#define MORPH 2.6    // seconds per transition (at tempo 1)
+
+#define PHI 1.6180340
+#define K3  .5773503
+
+// keep the two largest plane distances: x = surface distance, y = runner-up (edges are where they meet)
+void push(inout vec2 m, float v) { if (v > m.x) m = vec2(v, m.x); else m.y = max(m.y, v); }
+
+// a normal with one zero component, its three sign variants that can win on |p|
+void pair(inout vec2 m, vec2 q, vec2 n, float r)
+{
+    n = normalize(n);
+    push(m, dot(q, n) - r);
+    push(m, dot(q, n*vec2(1, -1)) - r);
+    push(m, dot(q, n*vec2(-1, 1)) - r);
+}
+
+// the (±1,±1,±1) family on |p|
+void octa(inout vec2 m, vec3 a, float r)
+{
+    push(m, ( a.x + a.y + a.z)*K3 - r);
+    push(m, ( a.x + a.y - a.z)*K3 - r);
+    push(m, ( a.x - a.y + a.z)*K3 - r);
+    push(m, (-a.x + a.y + a.z)*K3 - r);
+}
+
+// 0 tetrahedron, 1 cube, 2 octahedron, 3 dodecahedron, 4 icosahedron
+vec2 solid(vec3 p, int id)
+{
+    vec3 a = abs(p);
+    vec2 m = vec2(-1e9);
+    if (id == 0) {
+        float r = .62;
+        push(m, dot(p, vec3( 1, 1, 1))*K3 - r);
+        push(m, dot(p, vec3( 1,-1,-1))*K3 - r);
+        push(m, dot(p, vec3(-1, 1,-1))*K3 - r);
+        push(m, dot(p, vec3(-1,-1, 1))*K3 - r);
+    }
+    else if (id == 1) { push(m, a.x - 1.); push(m, a.y - 1.); push(m, a.z - 1.); }
+    else if (id == 2) { octa(m, a, 1.); }
+    else if (id == 3) {
+        pair(m, a.yz, vec2(1, PHI), 1.3);
+        pair(m, a.xy, vec2(1, PHI), 1.3);
+        pair(m, a.zx, vec2(1, PHI), 1.3);
+    }
+    else {
+        octa(m, a, 1.3);
+        pair(m, a.yz, vec2(PHI, 1./PHI), 1.3);
+        pair(m, a.xy, vec2(PHI, 1./PHI), 1.3);
+        pair(m, a.zx, vec2(PHI, 1./PHI), 1.3);
+    }
+    return m;
+}
+
+void mainImage(out vec4 fragColor, vec2 I)
+{
+    vec3 R = iResolution;
+    vec2 u = (I+I - R.xy) / R.y;
+    float t = iTime;
+
+    // cycle: hold a solid, then morph into the next one
+    float cyc = t*TEMPO / (HOLD + MORPH);
+    int A = int(mod(floor(cyc), 5.)), B = int(mod(floor(cyc) + 1., 5.));
+    float K = clamp((fract(cyc)*(HOLD + MORPH) - HOLD) / MORPH, 0., 1.);
+
+    // left button held = manual orbit
+    bool drag = false; //iMouse.z > 0.;
+    vec2 M = 0.0 / R.xy; //iMouse.xy / R.xy;
+    float yaw = drag ? (M.x - .5)*6.2832 : .6 + .4*sin(t*.13),
+          pit = drag ? (M.y - .5)*2.8    : .35 + .1*sin(t*.21);
+
+    vec3 ro = DIST * vec3(cos(pit)*sin(yaw), sin(pit), cos(pit)*cos(yaw)),
+         f  = normalize(-ro),
+         rr = normalize(cross(f, vec3(0,1,0))),
+         rd = normalize(u.x*rr + u.y*cross(rr, f) + 1.8*f);
+
+    // mid-transition the solid swells and bursts into smoke, then condenses
+    float burst = sin(3.14159*K); burst *= burst;
+    float amp = ETHER + .55*burst, sc = 1. + .25*burst;
+    float hA = A == 4 ? .35 : float(A)*1.1;
+    float hB = B == 4 ? .35 : float(B)*1.1;
+    float hue = mix(hA, hB, K);
+     
+    float z = fract(52.98 * fract(dot(I, vec2(.0671, .0058)))) * .2, d;
+    float ca = cos(t*.3), sa = sin(t*.3), cb = cos(t*.17), sb = sin(t*.17);
+
+    vec3 O = vec3(0);
+    for (int i = 0; i < 90; i++)
+    {
+        vec3 p = ro + z*rd;
+        p.xz = vec2(p.x*ca - p.z*sa, p.x*sa + p.z*ca); // slow tumble
+        p.yz = vec2(p.y*cb - p.z*sb, p.y*sb + p.z*cb);
+        p /= sc;
+        for (int n = 2; n < 7; n++) // ethereal turbulence
+        {
+            float dn = float(n);
+            p += amp * cos(p.yzx*dn*1.7 + t*dn*.6) / dn;
+        }
+        vec2 s = mix(solid(p, A), solid(p, B), K) * sc;
+        float fd = abs(s.x),              // distance to a face
+              ed = abs(length(s) - .02);  // distance to an edge
+        d = .012 + .5*min(fd, ed);
+        z += d;
+        vec3 col = cos(vec3(6, 1, 2) + hue + length(p)*.8) + 1.;
+        O += col * (FACES/(.02 + fd*.5) + 1./(.012 + ed*.5));
+        if (z > DIST + 4.) break;
+    }
+    // tone map + vignette
+    O = tanh(O * GLOW / 1.5e3) * (1. - .15*dot(u,u));
+    fragColor = vec4(O, 1);
+}

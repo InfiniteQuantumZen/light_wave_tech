@@ -1,0 +1,65 @@
+
+#define rot(t) mat2(cos(t), -sin(t), sin(t), cos(t))
+#define pal(t) (cos(t+vec3(1,3,5))*0.5+0.5)
+
+vec3 dec(float z){
+  float f = .5,amp=0.5;
+  return vec3(cos(z*f)*amp,sin(z*f)*amp,0.);
+}
+
+float map(vec3 p){
+
+  p-=dec(p.z);
+  p.xy*=rot(p.z);
+  vec3 pp = p;
+  float k = 3.;
+  float id = floor(pp.z/k);
+  pp.xy*=rot(id);
+  pp.xz=mod(pp.xz,k)-.5*k;
+  float d = length(pp.xz)-.1;
+  
+  d= abs(d)*0.3+0.01;
+  return d;
+  
+}
+
+
+void mainImage( out vec4 fragColor, in vec2 fragCoord )
+{
+    vec2 uv = (fragCoord-.5*iResolution.xy)/min(iResolution.x,iResolution.y);
+    
+    vec3 ro = vec3(0.,0.,iTime*2.),
+    tar = vec3(0.,0.,ro.z+1.);
+    ro+=dec(ro.z);
+    tar+=dec(tar.z);
+
+    vec3 fw = normalize(tar-ro),
+    ri = normalize(cross(fw,vec3(0,1,0))),
+    up= cross(fw,ri);
+    
+    //parallax suggested by metaglsl
+    vec2 m = vec2(sin(iTime*.7),cos(iTime*.5)*.6)*0.5;
+    vec3 foc = ro+fw*4.; 
+    ro += (ri*m.x+up*m.y)*1.2;
+    fw = normalize(foc-ro); 
+    
+    vec3 rd = mat3(ri,up,fw)*normalize(vec3(-uv,1.));
+    
+    vec3 acol = vec3(0.);
+    for(int i = 0; i<128; i++){
+        //the fun bit
+        rd+=cos(ro.yzx+iTime)*0.01;
+        rd= normalize(rd);
+        
+        float d = map(ro);
+        acol+=pal(float(i)*0.5+iTime)/d;
+
+        ro+=rd*d;
+    }
+
+    vec3 col = tanh(acol*0.001);
+    float lum = dot(col,vec3(0.2,0.7,0.07));
+    col = mix(vec3(lum),col,2.);
+    
+    fragColor = vec4(col,1.0);
+}

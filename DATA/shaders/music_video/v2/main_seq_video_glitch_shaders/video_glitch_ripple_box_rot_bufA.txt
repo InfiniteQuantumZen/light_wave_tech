@@ -52,9 +52,10 @@ mat3 rotate3D(vec3 axis, float angle) {
 // (0,1,0) = Yaw (left/right)
 // (1,0,0) = Pitch (up/down)
 // (0,0,1) = Roll (steering wheel)
-#define ROTATION_AXIS vec3(0.0, 1.0, 0.0)
+//#define ROTATION_AXIS vec3(0.0, 1.0, 0.0)
 //#define ROTATION_AXIS vec3(1.0, 0.0, 0.0)
 //#define ROTATION_AXIS vec3(0.0, 0.0, 1.0)
+vec3 ROTATION_AXIS = u_enable_effect_1 ? vec3(0.0, -1.0, 0.0) : vec3(0.0, 1.0, 0.0);
 
 
 // ==============================================================================
@@ -298,7 +299,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     //float yBottom = iResolution.y - 1410.0; // 1410 pixels from the top (30 from bottom on 1440p)
 
     float yTop    = 1350.0;   // 60 pixels from the top
-    float yBottom = 140.0; // 1410 pixels from the top (30 from bottom on 1440p) 
+    float yBottom = 80.0; // 1410 pixels from the top (30 from bottom on 1440p) 
 
     vec3 finalColor = vec3(0.0);
     float freq = 0.02; // From your python code
@@ -342,11 +343,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     
     // Set exactly where you want the CENTER of the visualizer (in pixels).
     // X = middle of screen. Y = 100 pixels up from the bottom.
-    vec2 TARGET_POS = vec2(iResolution.x * 0.5, 280.0); 
+    vec2 TARGET_POS = vec2(iResolution.x * 0.5, 110.0); 
     
     // Set exactly how large you want the visualizer to be (in pixels).
     // X = full width of screen. Y = restricted to 100 pixels tall.
-    vec2 TARGET_SIZE = vec2((iResolution.x), 700.0);
+    vec2 TARGET_SIZE = vec2((iResolution.x), 180.0);
     
     // Remap the UVs based on our targets
     uv = (uv - (TARGET_POS / iResolution.xy)) * (iResolution.xy / TARGET_SIZE) + 0.5;
@@ -404,7 +405,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     
     // Set exactly how large you want the visualizer to be (in pixels).
     // X = full width of screen. Y = restricted to 100 pixels tall.
-    TARGET_SIZE = vec2(iResolution.x, 2400.0);
+    TARGET_SIZE = vec2(iResolution.x, 2600.0);
     
     // Remap the UVs based on our targets
     uv = (uv - (TARGET_POS / iResolution.xy)) * (iResolution.xy / TARGET_SIZE) + 0.5;

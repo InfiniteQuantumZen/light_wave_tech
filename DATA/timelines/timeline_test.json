@@ -1,0 +1,65 @@
+{
+  "timeline": [
+   {
+      "name": "video_ascii_art_bioscanner",
+      "shader_effect_file": "DATA/shaders/music_video/v2/main_seq_video_glitch_shaders/video_ascii_art_bioscanner.txt",
+      "material_1": null,
+      "material_2": null,
+      "material_3": null,
+      "material_4": null,
+      "effect_start_time": 0.0,
+      "effect_duration": 200.0
+   },
+   {
+      "name": "video_ascii_shader",
+      "shader_effect_file": "DATA/shaders/music_video/v2/main_seq_video_glitch_shaders/video_ascii_shader.txt",
+      "material_1": null,
+      "material_2": null,
+      "material_3": null,
+      "material_4": null,
+      "effect_start_time": 0.0,
+      "effect_duration": 200.0
+   },
+   {
+      "name": "light_tunnel_252",
+      "shader_effect_file": "DATA/shaders/music_video/v2/light_tunnel_252.txt",
+      "material_1": "DATA/shaders/music_video/v2/light_tunnel_252_bufA.txt",
+      "material_2": null,
+      "material_3": null,
+      "material_4": null,
+      "effect_start_time": 0.0,
+      "effect_duration": 200.0
+   },
+   {
+      "name": "voronoi_box",
+      "shader_effect_file": "DATA/shaders/music_video/v2/voronoi_box.txt",
+      "material_1": "DATA/shaders/music_video/v2/voronoi_box_bufA.txt",
+      "material_2": null,
+      "material_3": null,
+      "material_4": null,
+      "effect_start_time": 0.0,
+      "effect_duration": 160.0
+   },
+   {
+      "name": "circular_wave_1",
+      "shader_effect_file": "DATA/shaders/music_video/v2/circular_wave_1.txt",
+      "material_1": "DATA/shaders/music_video/v2/circular_wave_1_bufA.txt",
+      "material_2": null,
+      "material_3": null,
+      "material_4": null,
+      "effect_start_time": 160.0,
+      "effect_duration": 20.0
+   },
+   {
+      "name": "video_pixelated_fx",
+      "shader_effect_file": "DATA/shaders/music_video/v2/main_seq_video_glitch_shaders/video_pixelated_fx.txt",
+      "material_1": "DATA/shaders/music_video/v2/main_seq_video_glitch_shaders/video_pixelated_fx_bufA.txt",
+      "material_2": null,
+      "material_3": null,
+      "material_4": null,
+      "effect_start_time": 240.0,
+      "effect_duration": 200.0
+   }
+  ]
+}
+

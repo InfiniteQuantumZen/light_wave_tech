@@ -1,0 +1,103 @@
+// -----------------------------------
+// This shader is an early basic attempt at making an ASCII shader without the
+// use of a font texture, hopefully this works out the way I want.
+//
+// I'm a beginner and would greatly appreciate any kind of feedback,
+// mainly on things I got wrong or could improve.
+//
+// Heavily inspired by juk's ascii shader
+//
+// -Infer, 22/11/2026 (dd/mm/yyyy) 23:35 (11:35pm)
+// -----------------------------------
+
+// This defines the max size of each cell
+// A cell is the area of the screen in which the character is written to
+const vec2 CELLSIZE = vec2(12.);
+
+// The amount of characters or "shades" at our disposal within the luminosity range
+// UNUSED
+//const float NUMGLYPHS = 10.;
+
+// This is a helper function which reads a bit at the given coordinate inside a 5x glyph
+// and returns whether it is 0 or 1
+float getBitValue(int bitmap, vec2 localUV) {
+
+    // This will convert the normalized UV coords into coords within a 5x grid
+    //
+    // localUV is our current position inside the cell, however it has a value
+    // between 0 and 1, so we multiply them by 5 to get our needed coords
+    // ivec2 is just a vec2 of ints instead of floats
+    //
+    // The above comment is outdated as I used to have 5. instead of 6. in the
+    // line below, however using 6 made it so that a small gap would appear between
+    // glyphs which I liked, not sure how this would affect everything else though
+    ivec2 pos = ivec2(floor(localUV * 6.));
+    
+    // Converts the obtained 2D pos vector into a 1D one since glyphs are stored into integers
+    int bitIndex = pos.y * 5 + pos.x;
+    
+    // Shifts the desired bit with bitIndex as offset
+    // and checks if it should be colored in or not by doing an AND with 1
+    return float((bitmap >> bitIndex) & 1);
+}
+
+void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
+
+    // This is going to determine which cell the current pixel belongs to
+    // This division converts pixel coordinates into cell units,
+    // we floor it to get the cell starting point
+    vec2 cellIndex = floor(fragCoord / CELLSIZE);
+    
+    // fract(x) = x - floor(x)
+    // Using fract() gives us the internal position of the pixel inside its cell
+    // ranging from 0 to 1, effectively localizing its position
+    // (0., 0.) is the bottom left corner, while (1., 1.) is the top right one
+    vec2 localizedCellUV = fract(fragCoord / CELLSIZE);
+    
+    // -----------------------------------
+    // From this point forward, it was easier for me to think of our workspace
+    // as the previously defined cell, not the whole screen
+    // -----------------------------------
+    
+    // (cellIndex + 0.5) centers the bottom left corner to the cell's center
+    // " * CELLSIZE lets us convert back into screen pixel coordinates
+    // dividing everything by iResolution.xy normalizes the UV into 0. to 1.
+    vec2 sampleUV = ((cellIndex + 0.5) * CELLSIZE) / iResolution.xy;
+    
+    // Samples iChannel0 at the cell's UV;
+    vec3 texColor = texture(iChannel0, sampleUV).rgb;
+    
+    // Gets the luminosity from the sampled texture (using the Rec. 709 luminance model)
+    float lum = dot(texColor, vec3(0.2126, 0.7152, 0.0722));
+
+    // Get the glyph which will be written into the current cell based on its luminosity
+    //
+    // They are stored in 25 bits, int variables can have at most 32 bits so if we wanted to
+    // do higher resolution fonts we'd need different methods of storing glyphs
+    //
+    // This is to avoid having to use a texture as I'm not knowledged in that yet
+    int glyph = 0x0000000;              //  
+    
+    // I used the commercial and britney spears videos while writing this
+    // so it probably looks best with those
+    if (lum > 0.325) glyph = 0x0001000; // .
+    if (lum > 0.435) glyph = 0x0020080; // :
+	if (lum > 0.475) glyph = 0x0003800; // -
+	if (lum > 0.5)   glyph = 0x00701C0; // =
+	if (lum > 0.55)  glyph = 0x0023880; // +
+	if (lum > 0.6)   glyph = 0x0027D51; // *
+	if (lum > 0.7)   glyph = 0x0AFABEA; // #
+	if (lum > 0.8)   glyph = 0x0C8364D; // &
+	if (lum > 0.9)   glyph = 0x0C95A0E; // @
+
+    // Gets whether the current pixel should be colored inside its cell or not,
+    // that is if it is needed to write the glyph or not, with 1 being white and 0 being black
+    // we will treat this value as a mask
+    float glyphMask = getBitValue(glyph, localizedCellUV);
+
+    // I like how it looks with a halved green channel, this is entirely optional
+    texColor.g /= 2.;
+
+    // We lastly pass the obtained glyphMask multiplied with the cell color we sampled previously
+    fragColor = vec4(texColor * glyphMask, 1.0);
+}

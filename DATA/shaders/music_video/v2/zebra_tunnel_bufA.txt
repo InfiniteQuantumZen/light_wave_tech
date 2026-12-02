@@ -1,0 +1,104 @@
+#define S sin
+#define N normalize
+#define V vec3
+#define G(a, b) max(dot(a, b), 0.)
+
+vec2 P(float z)
+{
+    return vec2(4. * S(z * .09) + 2. * S(z * .21), 3. * S(z * .11) + 1.2 * S(z * .27));
+}
+
+float W(V x)
+{
+    vec2 A = abs(x.xy - P(x.z));
+    float B = 4.585 + .94 * S(x.z * .6 + iTime * .7);
+    A -= vec2(.024, .2018563) * B;
+    return .976 * B - length(max(A, 0.)) - min(max(A.x, A.y), 0.);
+}
+
+float K(V x)
+{
+    float z = iTime * 3. + 9.; // distance blob
+    V q = x - V(P(z) + .5 * vec2(S(iTime * 1.3), S(iTime * 1.7)), z);
+    return (length(q) - 3. - .4 * S(q.x * 1.3 + iTime * 2.) * S(q.y * 1.5 + iTime * 1.6) * S(q.z * 1.2 + iTime * 2.3)) * .7;
+}
+
+float map(V x)
+{
+    return min(W(x), K(x));
+}
+
+float H(V o, V l)
+{
+    float r = 1., t = .1, h;
+    for (int i = 0; i < 24; i++)
+    {
+        h = K(o + l * t);
+        r = min(r, 6. * h / t);
+        t += clamp(h, .1, 2.);
+    }
+    return clamp(r, 0., 1.);
+}
+
+float R(V o, V d, float t0)
+{
+    float t = .05, h;
+    for (int i = 0; i < 48; i++)
+    {
+        h = W(o + d * t);
+        if (h < .002 * t || t > 60.) break;
+        t += h * .6;
+    }
+    return t > 60. ? 0. : smoothstep(-.1, .1, S((o + d * t).z * 3.379 + .533)) * exp(-pow((t0 + t) * .04, 2.));
+}
+
+void mainImage(out vec4 O, vec2 F)
+{
+    vec2 u = (2. * F - iResolution.xy) / iResolution.y, e = vec2(.002, -.002);
+    float z = iTime * 3.,
+          s = -.1944 * S(z * .09) - .5292 * S(z * .21),
+          c = cos(s), v = S(s), t = 0., d, h, m = 0., k;
+    V f = N(V(.36 * cos(z * .09) + .42 * cos(z * .21), .33 * cos(z * .11) + .324 * cos(z * .27), 1)),
+      a = N(V(f.z, 0, -f.x)),
+      b = cross(f, a),
+      r = a * c - b * v,
+      U = b * c + a * v,
+      C = V(P(z), z),
+      D = N(u.x * r + (u.y + .062) * U + 1.4 * f),
+      p, n, L, M;
+
+    for (int i = 0; i < 100; i++)
+    {
+        d = map(C + D * t);
+        if (d < .001 * (1. + t * .2) || t > 70.) break;
+        t += d * .6;
+    }
+
+    if (t < 70.)
+    {
+        p = C + D * t;
+        n = N(e.xyy * map(p + e.xyy) + e.yyx * map(p + e.yyx) + e.yxy * map(p + e.yxy) + e.xxx * map(p + e.xxx));
+        L = N(C - r * 1.8 + U * .7 + f * 2. - p);
+        M = N(C + r * 1.8 + U * .7 + f * 4. - p);
+        a = reflect(D, n);
+
+        if (K(p) < W(p))
+        {
+            k = .12 + .4 * pow(1. - max(-dot(n, D), 0.), 3.);
+            m = mix(1.1 + .3 * G(n, L) + .2 * G(n, M) + .4 * (pow(G(a, L), 40.) + pow(G(a, M), 40.)),
+                    R(p + n * .05, a, t), k);
+        }
+        else
+        {
+            h = fwidth(p.z) * 1.5 + .01;
+            m = smoothstep(-h, h, S(p.z * 3.379 + .533))
+                * (.5 + .9 * G(n, L) * H(p + n * .05, L) + .6 * G(n, M) * H(p + n * .05, M)
+                + .4 * (pow(G(a, L), 40.) + pow(G(a, M), 40.))
+                + .08 * pow(1. - max(-dot(n, D), 0.), 3.));
+        }
+        m *= exp(-t * t * .0016);
+    }
+
+    m *= 1. - .075 * dot(u, u);
+    O = vec4(V(pow(clamp(m, 0., 1.), .9)), 1);
+}

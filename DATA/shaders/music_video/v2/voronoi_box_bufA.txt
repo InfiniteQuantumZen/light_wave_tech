@@ -1,0 +1,119 @@
+#define T iTime
+#define PI 3.1415926
+#define s1(v) (sin(v)*.5+.5)
+
+mat2 rotate(float a){
+  float s = sin(a);
+  float c = cos(a);
+  return mat2(c,-s,s,c);
+}
+
+// https://www.shadertoy.com/view/lsKcDD
+mat3 setCamera( in vec3 ro, in vec3 ta, float cr )
+{
+  vec3 cw = normalize(ta-ro);
+  vec3 cp = vec3(sin(cr), cos(cr),0.0);
+  vec3 cu = normalize( cross(cw,cp) );
+  vec3 cv = normalize( cross(cu,cw) );
+  return mat3( cu, cv, cw );
+}
+
+vec2 rand2(in vec2 p) {
+  p = vec2(dot(p, vec2(127.1, 311.7)),
+           dot(p, vec2(269.5, 183.3)));
+  return fract(sin(p) * 43758.5453);
+}
+
+// voronoi distance noise, based on iq's articles
+float voronoi(in vec2 x)
+{
+  vec2 p = floor(x);
+  vec2 f = fract(x);
+
+  vec2 res = vec2(8.0);
+  for(int j = -1; j <= 1; j++)
+  {
+    for(int i = -1; i <= 1; i++)
+    {
+      vec2 b = vec2(i, j);
+      vec2 r = vec2(b) - f + rand2(p + b);
+      float d = max(abs(r.x), abs(r.y));
+
+      if(d < res.x)
+      {
+        res.y = res.x;
+        res.x = d;
+      }
+      else if(d < res.y)
+      {
+        res.y = d;
+      }
+    }
+  }
+  return res.y - res.x;
+}
+
+float sdBox( vec3 p, vec3 b )
+{
+  vec3 q = abs(p) - b;
+  return length(max(q,0.0)) + min(max(q.x,max(q.y,q.z)),0.0);
+}
+
+void mainImage(out vec4 O, in vec2 I){
+  vec2 R = iResolution.xy;
+  vec2 uv = (I*2.-R)/R.y;
+
+  float bass = clamp(iMusicSync0, 0.0, 1.0);
+  float mid  = clamp(iMusicSync1, 0.0, 0.2);
+  float high = clamp(iMusicSync2, 0.0, 0.2);
+
+  // Camera zoom punch on bass + subtle roll on mids
+  vec3 ro = vec3(0., 0., 10. - bass * 1.0);
+  vec3 rd = setCamera(ro, vec3(0), mid * 0.12) * normalize(vec3(uv, 1.));
+
+  // Diverge X/Y rotation slightly with mids for dynamic 3D tilt
+  mat2 mx = rotate(T * .1 + mid * .35);
+  mat2 my = rotate(T * .1 - mid * .25);
+
+  // Precompute audio-driven parameters outside the 40-step loop
+  vec3 boxSize = vec3(4.0 + bass * 0.45);
+  float qScale = 0.7 + mid * 0.1;
+  vec3 C       = vec3(3.0, 2.0, 1.0) + high * 1.2;
+
+  float z = 0.0;
+  vec3 col = vec3(0.0);
+  float i = 0.0;
+
+  while(i++ < 40.){
+    vec3 p = ro + rd * z;
+
+    p.xz *= mx;
+    p.yz *= my;
+
+    vec3 ap = abs(p);
+    float b = sdBox(p, boxSize);
+
+    float vn;
+    vec3 q = p * qScale;
+
+    if (ap.x > ap.y && ap.x > ap.z) {
+      vn = voronoi(q.yz);
+    } else if (ap.y > ap.x && ap.y > ap.z) {
+      vn = voronoi(q.xz);
+    } else {
+      vn = voronoi(q.xy);
+    }
+
+    float d = length(vec2(vn, b));
+    d = max(.01, d * .8);
+
+    col += s1(C + i * .1) / d;
+    z += d;
+  }
+
+  // Apply intensity boost once after the loop before tanh() tonemapping
+  col *= (1.0 + bass * 0.8 + high * 0.4);
+  col = tanh(col / 1e2);
+
+  O = vec4(col, 1.0);
+}

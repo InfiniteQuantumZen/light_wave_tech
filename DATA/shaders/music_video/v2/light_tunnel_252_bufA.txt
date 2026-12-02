@@ -1,0 +1,10 @@
+void mainImage(out vec4 O, vec2 I) {
+    float t=iTime,i,z,d;
+    for (O*=i;i++<80.;O+=(cos(z+t+vec4(2,4,1,0))+2.)/d){
+        vec3 p=z*normalize(vec3(I+I,1)-iResolution.xyy);
+        p.z-=t*3.;
+        for(d=1.;d<6e2;d+=d)p+=cos(p.yzx*d+t)/d;
+        z+=d=.01+abs(4.-length(p.xy))/8.;
+    }
+    O=tanh(O/8e3);
+}

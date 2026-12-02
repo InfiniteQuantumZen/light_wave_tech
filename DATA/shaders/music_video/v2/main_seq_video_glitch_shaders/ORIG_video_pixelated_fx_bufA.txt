@@ -1,0 +1,187 @@
+// 1. Put this function ABOVE your mainImage function
+float rand(float seed) {
+    // This is the classic GLSL 1D random generator
+    return fract(sin(seed) * 43758.5453123);
+}
+
+
+
+
+#define pi 3.14159
+#define oz vec2(1,0)
+
+// random [0,1]
+float hash12(vec2 p) {
+	vec3 p3  = fract(vec3(p.xyx) * .1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+// random normalized vector
+vec2 randVec(vec2 p) {
+	float a = hash12(p);
+	a *= 2.0*pi;
+	a += iTime;
+	return vec2(sin(a), cos(a));
+}
+
+// perlin noise
+float perlin_bioscanner(vec2 p) {
+	vec2 f = fract(p);
+	vec2 s = smoothstep(0.0, 1.0, f);
+	vec2 i = floor(p);
+	float a = dot(randVec(i), f);
+	float b = dot(randVec(i+oz.xy), f-oz.xy);
+	float c = dot(randVec(i+oz.yx), f-oz.yx);
+	float d = dot(randVec(i+oz.xx), f-oz.xx);
+	return mix(mix(a, b, s.x), mix(c, d, s.x), s.y)/0.707107;
+}
+
+// fractal noise
+float fbm(vec2 p) {
+	float a = 0.5;
+	float r = 0.0;
+	for (int i = 0; i < 8; i++) {
+		r += a*perlin_bioscanner(p);
+		a *= 0.5;
+		p *= 2.0;
+	}
+	return r;
+}
+
+// 2D square sdf
+float square(vec2 p, vec2 s) {
+	vec2 d = abs(p)-s;
+	return length(max(d, 0.)) + min(0., max(d.x,d.y));
+}
+
+
+void mainImage( out vec4 fragColor, in vec2 fragCoord )
+{ 
+    // 1. Standard UV setup
+    vec2 uv = fragCoord / iResolution.xy;
+    uv.y = 1.0 - uv.y;
+
+    // ==========================================
+    // LAYER 1: PIXELATED BACKGROUND
+    // ==========================================
+
+    // 2. Pixelation scale (from 1 to 201)
+    float count = floor((sin(iTime) + 1.) * 100. + 1.);
+
+    // 3. Snap the UVs to the grid
+    // - Multiply by count to scale up (e.g., 0 to 50)
+    // - floor() to snap to whole numbers (creating the blocks)
+    // - Divide by count to scale back down to 0.0 - 1.0 space
+    // - Add (0.5 / count) to sample the exact center of each block
+    vec2 pixelatedUV = floor(uv * count) / count + (0.5 / count);
+
+    // 4. Sample the texture using the blocky UVs
+    vec4 bgColor = texture(iChannel0, pixelatedUV);
+
+    // ==========================================
+    // LAYER 2: MINIATURE FOREGROUND
+    // ==========================================
+    float localTime = mod(iTime, 1.5);
+    float scale = (localTime); // 2.0;
+    vec2 someUV = (uv - 0.5) * scale + 0.5;
+    
+    vec4 fgColor = texture(iChannel0, someUV);
+
+    // Create a mask (1.0 inside the miniature, 0.0 outside)
+    float mask = step(0.0, someUV.x) * step(someUV.x, 1.0) * 
+                 step(0.0, someUV.y) * step(someUV.y, 1.0);
+
+    // ==========================================
+    // COMPOSITING
+    // ==========================================
+    
+    // mix(A, B, factor) outputs A when factor is 0.0, and B when factor is 1.0.
+    // This perfectly cuts out a hole in the background for the foreground image.
+    //fragColor = mix(bgColor, fgColor, mask);
+    //localTime = (sin(iTime * 2.0) * 0.5) + 0.5;
+    float mixFactor = max(0.0, mask * (0.80 - (localTime/2.0)));
+    //float mixFactor = max(0.0, mask * (0.80 - localTime));
+    fragColor = mix(bgColor, fgColor, mixFactor);
+
+
+    /* 
+    // EXTRA: If you want the miniature itself to be partially transparent 
+    // (e.g., 60% opacity) so the pixelation bleeds through it specifically, 
+    // you multiply the mask by your desired alpha value (0.6):
+    // 
+    // fragColor = mix(bgColor, fgColor, mask * 0.6);
+    */
+
+
+    // coordinates
+    uv = fragCoord.xy/iResolution.y;
+    uv.y = 1.-uv.y;
+    float ar = iResolution.x/iResolution.y;
+    uv -= vec2(ar/2.0,0.5);
+    float uxy = uv.x+uv.y;
+
+    // distortion noise
+    float n = fbm(vec2(10.*uv.y, 3.*iTime));
+    float g = 0.2*n-1.9+sin(0.3*iTime);
+    
+    // FIXED: Reversed smoothstep arguments so edge0 < edge1 to prevent undefined/black output
+    uv.x += (1.0 - smoothstep(0.0, 0.15, abs(g))) * n;
+
+    // 1. KEEP THESE VARIABLES: The UI crosshair uses 'p' and 's'
+    float s = perlin_bioscanner(vec2(0.3*iTime));
+    vec2 p = vec2(perlin_bioscanner(vec2(0.5*iTime)), 0.5*perlin_bioscanner(vec2(-iTime)))*0.5*(iResolution.xy - vec2(300, 300))/iResolution.y;
+    p.y -= 0.1*sin(6.*p.x+iTime);
+    
+    // 2. INITIALIZE BASE INTENSITY: 'r' must start at 0.0 since we removed the wave loop
+    float r = 0.0;
+    
+    // ui bounds
+    float ob = square(uv, 0.5*vec2(0.9*ar,1.-0.1*ar));
+    
+    // FIXED: Corrected all inverse smoothsteps to (1.0 - smoothstep(low, high, x))
+    // This allows the 1-pixel thin lines to actually render on modern GPUs.
+    float ui = 1.5 * (1.0 - smoothstep(0.0, fwidth(uxy), abs(ob)));
+    
+    float ms = step(ob, -0.005) * (1.0 - smoothstep(0.005, 0.01, abs(abs(uv.y)-0.475*(1.-0.1*ar))));
+    ms *= (1.0 - smoothstep(fwidth(uv.x), 3.0*fwidth(uv.x), fract(uv.x*100.)/100.));
+    ui = max(ui, ms);
+    
+    float cr = (1.0 - smoothstep(0.0, fwidth(uxy), abs(min(abs(uv.x-p.x), abs(uv.y-p.y)))));
+    cr = max(cr, 3.0 * (1.0 - smoothstep(0.0, fwidth(uxy), abs(square(uv-p, (0.1+smoothstep(-0.25, 0.5, s))*vec2(0.15))))));
+    cr *= (1.0 - smoothstep(-0.1, 0.0, ob));
+    ui = max(ui, cr);
+    
+    // Apply UI to intensity 'r'
+    r = max(r, 2.*ui);
+    
+    // Apply glitch and noise dimming
+    r *= 2.*pow(0.5+0.5*n, 2.);
+    r *= 0.5+0.5*hash12(fragCoord.xy+iTime);
+    r = clamp(r, 0., 1.);
+    
+    // Final UI generation
+    vec4 finalColor = vec4(mix(r, pow(1.-r, 3.), smoothstep(-0.025, 0.025, g)));
+
+    // Blend UI lines over the black background
+    fragColor.rgb = mix(fragColor.rgb, finalColor.rgb, finalColor.a);
+
+    // Calculate the intensity of the UI action
+    float uiIntensity = mix(r, pow(1.-r, 3.), smoothstep(-0.025, 0.025, g));
+    
+    // Generate a dynamic rainbow color 
+    vec3 rainbowColor = 0.5 + 0.5 * cos(iTime * 3.0 + (uv.x + uv.y) * 4.0 + vec3(0.0, 2.0, 4.0));
+
+    // Colorize the lines
+    fragColor.rgb = mix(fragColor.rgb, rainbowColor, uiIntensity);
+}
+
+/*
+void mainImage( out vec4 fragColor, in vec2 fragCoord )
+{ 
+    // from 1 to 201
+    float count = floor((sin(iTime) + 1.) * 100. + 1.);
+
+    vec2 tileSize = iResolution.xy / count;
+    fragColor = texture(iChannel0, (floor(fragCoord / tileSize) * tileSize + tileSize / 2.) / iResolution.xy);
+}*/

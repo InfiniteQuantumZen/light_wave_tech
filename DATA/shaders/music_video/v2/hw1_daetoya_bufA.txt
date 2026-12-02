@@ -1,0 +1,202 @@
+// morphing core
+// sdf + марчинг + блинн-фонг, куча всего подсмотрено у iq
+
+#define MAX_STEPS 160
+#define MAX_DIST  60.0
+#define SURF_DIST 0.0008
+#define PI 3.14159265
+
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+
+// smooth min от iq, чтоб фигуры слипались
+float smin(float a, float b, float k) {
+    float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+// примитивы
+float sdSphere(vec3 p, float r) { return length(p) - r; }
+
+float sdTorus(vec3 p, vec2 t) {
+    vec2 q = vec2(length(p.xz) - t.x, p.y);
+    return length(q) - t.y;
+}
+
+float sdRoundBox(vec3 p, vec3 b, float r) {
+    vec3 q = abs(p) - b;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
+}
+
+// x - дистанция, y - материал (0 пол, 1 штука в центре)
+vec2 map(vec3 p) {
+    float t = iTime;
+
+    vec2 res = vec2(p.y, 0.0); // пол
+
+    vec3 center = vec3(0.0, 1.35, 0.0);
+    vec3 q = p - center;
+    q.xz *= rot(t * 0.5);
+    q.xy *= rot(t * 0.3);
+
+    // твист куба
+    vec3 qt = q;
+    qt.xz *= rot(qt.y * 1.3 * sin(t * 0.7));
+    float box = sdRoundBox(qt, vec3(0.55), 0.12) * 0.75; // без 0.75 артефачит из-за твиста
+    float sph = sdSphere(q, 0.85);
+    float core = mix(box, sph, 0.5 + 0.5 * sin(t * 0.9)); // куб -> шар и обратно
+
+    // кольцо
+    vec3 tp = p - center;
+    tp.yz *= rot(t * 0.6);
+    tp.xy *= rot(0.4);
+    float ring = sdTorus(tp, vec2(1.35, 0.07));
+
+    float d = smin(core, ring, 0.3);
+
+    // шарики вокруг
+    for (int i = 0; i < 4; i++) {
+        float fi = float(i);
+        float a  = t * 1.1 + fi * PI * 0.5;
+        float r  = 1.6 + 0.5 * sin(t * 0.8 + fi);
+        vec3 c = center + vec3(cos(a) * r, sin(t * 1.7 + fi * 2.0) * 0.7, sin(a) * r);
+        d = smin(d, sdSphere(p - c, 0.2), 0.45);
+    }
+
+    if (d < res.x) res = vec2(d, 1.0);
+    return res;
+}
+
+// нормаль, тетраэдр
+vec3 calcNormal(vec3 p) {
+    const vec2 e = vec2(1.0, -1.0) * 0.0006;
+    return normalize(e.xyy * map(p + e.xyy).x +
+                     e.yyx * map(p + e.yyx).x +
+                     e.yxy * map(p + e.yxy).x +
+                     e.xxx * map(p + e.xxx).x);
+}
+
+vec2 raymarch(vec3 ro, vec3 rd) {
+    float t = 0.0;
+    float m = -1.0;
+    for (int i = 0; i < MAX_STEPS; i++) {
+        vec2 h = map(ro + rd * t);
+        if (abs(h.x) < SURF_DIST * t) { m = h.y; break; } // порог растет с t, так быстрее
+        t += h.x;
+        if (t > MAX_DIST) break;
+    }
+    return vec2(t, m);
+}
+
+// мягкие тени
+float softShadow(vec3 ro, vec3 rd, float mint, float maxt, float k) {
+    float res = 1.0;
+    float t = mint;
+    for (int i = 0; i < 64; i++) {
+        float h = map(ro + rd * t).x;
+        res = min(res, k * h / t);
+        t += clamp(h, 0.01, 0.25);
+        if (res < 0.001 || t > maxt) break;
+    }
+    return clamp(res, 0.0, 1.0);
+}
+
+// AO
+float calcAO(vec3 p, vec3 n) {
+    float occ = 0.0, sca = 1.0;
+    for (int i = 0; i < 5; i++) {
+        float h = 0.01 + 0.12 * float(i);
+        float d = map(p + n * h).x;
+        occ += (h - d) * sca;
+        sca *= 0.9;
+    }
+    return clamp(1.0 - 2.5 * occ, 0.0, 1.0);
+}
+
+vec3 sky(vec3 rd) {
+    vec3 col = mix(vec3(0.55, 0.65, 0.8), vec3(0.08, 0.12, 0.25), clamp(rd.y * 1.5, 0.0, 1.0));
+    return col;
+}
+
+vec3 materialColor(vec3 p, vec3 n, float m) {
+    if (m < 0.5) {
+        // шахматка
+        float f = mod(floor(p.x) + floor(p.z), 2.0);
+        return mix(vec3(0.12), vec3(0.32), f);
+    }
+    // палитра через cos, зависит от нормали
+    return 0.5 + 0.5 * cos(2.0 * PI * (vec3(0.0, 0.33, 0.67) + dot(n, vec3(0.6, 0.8, 0.3)) * 0.6 + iTime * 0.1));
+}
+
+vec3 render(vec3 ro, vec3 rd) {
+    vec3 col = sky(rd);
+    vec2 hit = raymarch(ro, rd);
+    float t = hit.x;
+
+    if (hit.y > -0.5) {
+        vec3 p = ro + rd * t;
+        vec3 n = calcNormal(p);
+        vec3 v = -rd;
+        vec3 albedo = materialColor(p, n, hit.y);
+        float ao = calcAO(p, n);
+
+        float shininess = hit.y > 0.5 ? 64.0 : 16.0;
+        float specK     = hit.y > 0.5 ? 1.0  : 0.25;
+
+        // свет 1 - теплый, основной
+        vec3  l1   = normalize(vec3(0.6, 0.8, -0.4));
+        vec3  h1   = normalize(l1 + v);
+        float dif1 = max(dot(n, l1), 0.0);
+        float sh1  = softShadow(p + n * 0.002, l1, 0.02, 10.0, 12.0);
+        float spc1 = pow(max(dot(n, h1), 0.0), shininess);
+        vec3  lc1  = vec3(1.3, 1.05, 0.8);
+
+        // свет 2 - синеватый сзади
+        vec3  l2   = normalize(vec3(-0.7, 0.3, 0.6));
+        vec3  h2   = normalize(l2 + v);
+        float dif2 = max(dot(n, l2), 0.0);
+        float spc2 = pow(max(dot(n, h2), 0.0), shininess);
+        vec3  lc2  = vec3(0.3, 0.5, 1.0);
+
+        float skyAmb = 0.5 + 0.5 * n.y;
+        vec3  amb    = vec3(0.12, 0.15, 0.22) * skyAmb * ao;
+
+        float fre = pow(1.0 - max(dot(n, v), 0.0), 5.0); // френель
+
+        // ambient + diffuse + spec
+        col  = albedo * amb;
+        col += albedo * lc1 * dif1 * sh1;
+        col += albedo * lc2 * dif2 * 0.4 * ao;
+        col += specK * lc1 * spc1 * sh1 * (0.04 + 0.96 * fre + 0.3);
+        col += specK * lc2 * spc2 * 0.3 * ao;
+        col += hit.y > 0.5 ? fre * sky(reflect(rd, n)) * 0.5 * ao : vec3(0.0); // типа отражение неба
+
+        // туман
+        col = mix(col, sky(rd), 1.0 - exp(-0.0025 * t * t));
+    }
+    return col;
+}
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+
+    // камера крутится сама, мышкой можно повернуть
+    float an = 0.2 * iTime;
+    float h  = 2.3;
+    vec3 ro = vec3(5.5 * cos(an), h, 5.5 * sin(an));
+    vec3 ta = vec3(0.0, 1.1, 0.0);
+
+    vec3 ww = normalize(ta - ro);
+    vec3 uu = normalize(cross(ww, vec3(0.0, 1.0, 0.0)));
+    vec3 vv = cross(uu, ww);
+    vec3 rd = normalize(uv.x * uu + uv.y * vv + 1.8 * ww);
+
+    vec3 col = render(ro, rd);
+
+    // aces, гамма, виньетка
+    col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+    vec2 q = fragCoord / iResolution.xy;
+    col *= 0.5 + 0.5 * pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.2);
+
+    fragColor = vec4(col, 1.0);
+}

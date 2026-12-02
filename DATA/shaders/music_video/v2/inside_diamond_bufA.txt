@@ -1,0 +1,194 @@
+void mainImage(out vec4 o, vec2 u) {
+    vec3 acc = vec3(0.);
+    for (int j = 0; j < 2; j++) {
+        for (int i = 0; i < 2; i++) {
+            vec2 U = u + (vec2(i, j) + .5) / 2. - .5;
+            vec2 r = iResolution.xy, q = (U + U - r) / r.y * 3., z = vec2(9. / r.y, 0);
+            
+            vec3 id = vec3(0), dm = vec3(0);
+            float sc = 0., s1 = 0., s2 = 0.;
+            
+            vec4 g = vec4(0), gx = vec4(0), gy = vec4(0);
+            
+            for (int pass = 0; pass < 3; pass++) {
+                vec2 qp = (pass == 0) ? q : ((pass == 1) ? q + z : q + z.yx);
+                vec2 c = vec2(cos(iTime * .3), sin(iTime * .41)) * .6;
+                vec2 p = qp / (1. + sqrt(1. + dot(qp, qp)));
+                vec2 w, e, n, C, al = vec2(1, 0), be = vec2(0);
+                float a = 3.14159265 / 7., b = 3.14159265 / 3., s = 0., k = 0., l, d, R, x, f = iTime * .1, fl = 0., cv = 0.;
+                x = sqrt(cos(b) * cos(b) - sin(a) * sin(a));
+                C = vec2(cos(b) / x, 0);
+                R = sin(a) / x;
+                n = vec2(sin(a), -cos(a));
+                w = vec2(1, 0) - vec2(c.x * p.x + c.y * p.y, c.x * p.y - c.y * p.x);
+                e = p - c;
+                p = vec2(e.x * w.x + e.y * w.y, e.y * w.x - e.x * w.y) / dot(w, w);
+                p *= mat2(cos(f), -sin(f), sin(f), cos(f));
+                for (float it = 0.; it < 30.; it++) {
+                    cv = 0.;
+                    if (p.y < 0.) { 
+                        s++; cv = 1.; 
+                        vec2 a_ = vec2(1, 0), b_ = vec2(0);
+                        if (fl > .5) { a_ = vec2(a_.x, -a_.y); b_ = vec2(b_.x, -b_.y); }
+                        vec2 na = vec2(al.x * a_.x - al.y * a_.y, al.x * a_.y + al.y * a_.x) + vec2(be.x * b_.x - be.y * (-b_.y), be.x * (-b_.y) + be.y * b_.x);
+                        vec2 nb = vec2(al.x * b_.x - al.y * b_.y, al.x * b_.y + al.y * b_.x) + vec2(be.x * a_.x - be.y * (-a_.y), be.x * (-a_.y) + be.y * a_.x);
+                        al = na; be = nb; fl = 1. - fl;
+                    }
+                    p.y = abs(p.y);
+                    d = dot(p, n);
+                    if (d < 0.) { 
+                        s++; cv = 1.; 
+                        vec2 a_ = vec2(cos(a), sin(a)), b_ = vec2(0);
+                        if (fl > .5) { a_ = vec2(a_.x, -a_.y); b_ = vec2(b_.x, -b_.y); }
+                        vec2 na = vec2(al.x * a_.x - al.y * a_.y, al.x * a_.y + al.y * a_.x) + vec2(be.x * b_.x - be.y * (-b_.y), be.x * (-b_.y) + be.y * b_.x);
+                        vec2 nb = vec2(al.x * b_.x - al.y * b_.y, al.x * b_.y + al.y * b_.x) + vec2(be.x * a_.x - be.y * (-a_.y), be.x * (-a_.y) + be.y * a_.x);
+                        al = na; be = nb; fl = 1. - fl;
+                        p -= 2. * d * n; 
+                    }
+                    e = p - C;
+                    l = dot(e, e);
+                    if (l < R * R) { 
+                        k++; cv = 1.; 
+                        vec2 a_ = vec2(0, -C.x / R), b_ = vec2(0, 1. / R);
+                        if (fl > .5) { a_ = vec2(a_.x, -a_.y); b_ = vec2(b_.x, -b_.y); }
+                        vec2 na = vec2(al.x * a_.x - al.y * a_.y, al.x * a_.y + al.y * a_.x) + vec2(be.x * b_.x - be.y * (-b_.y), be.x * (-b_.y) + be.y * b_.x);
+                        vec2 nb = vec2(al.x * b_.x - al.y * b_.y, al.x * b_.y + al.y * b_.x) + vec2(be.x * a_.x - be.y * (-a_.y), be.x * (-a_.y) + be.y * a_.x);
+                        al = na; be = nb; fl = 1. - fl;
+                        p = C + e * R * R / l; 
+                    }
+                }
+                vec2 res_id = vec2(al.x * be.x - al.y * (-be.y), al.x * (-be.y) + al.y * be.x) / max(dot(al, al), 1e-6);
+                float res_sc = 2. * sqrt(1. + dot(qp, qp)) / 3. / max(1. - dot(p, p), .03);
+                vec4 res_g = vec4((length(p - C) - R) * res_sc, k * 2. + mod(s, 2.), p);
+                if (pass == 0) { g = res_g; id = vec3(res_id, cv); sc = res_sc; }
+                else if (pass == 1) { gx = res_g; dm = vec3(res_id, cv); s1 = res_sc; }
+                else { gy = res_g; dm = vec3(res_id, cv); s2 = res_sc; }
+            }
+
+            float m = g.x, e_val = z.x, w_val = fwidth(m) + .004;
+            float gm = max(1. - smoothstep(.02 - w_val, .02 + w_val, m), id.z);
+
+            float a_val = 3.14159265 / 7., b_val = 3.14159265 / 3., xx = sqrt(cos(b_val) * cos(b_val) - sin(a_val) * sin(a_val));
+            vec2 C_val = vec2(cos(b_val) / xx, 0.), nn = vec2(sin(a_val), -cos(a_val));
+            float R_val = sin(a_val) / xx;
+
+            vec2 p_g = g.zw, p_gx = gx.zw, p_gy = gy.zw;
+            
+            float ed = max(length(p_g - C_val) - R_val, 0.), dv = max(dot(p_g, nn), 0.);
+            float c0 = min(min(ed * 1.05, .20 - 1.3 * dv), .13) * sc;
+            ed = max(length(p_gx - C_val) - R_val, 0.); dv = max(dot(p_gx, nn), 0.);
+            float cx = min(min(ed * 1.05, .20 - 1.3 * dv), .13) * sc;
+            ed = max(length(p_gy - C_val) - R_val, 0.); dv = max(dot(p_gy, nn), 0.);
+            float cy = min(min(ed * 1.05, .20 - 1.3 * dv), .13) * sc;
+
+            ed = max(length(p_g - C_val) - R_val, 0.);
+            float p0 = min(ed * 1.7, .17 - 1.8 * abs(p_g.y)) * sc;
+            ed = max(length(p_gx - C_val) - R_val, 0.);
+            float px = min(ed * 1.7, .17 - 1.8 * abs(p_gx.y)) * sc;
+            ed = max(length(p_gy - C_val) - R_val, 0.);
+            float py = min(ed * 1.7, .17 - 1.8 * abs(p_gy.y)) * sc;
+
+            vec3 nc = normalize(vec3(-(cx - c0) / e_val, -(cy - c0) / e_val, 1.));
+            vec3 np = normalize(vec3(-(px - p0) / e_val, -(py - p0) / e_val, 1.));
+
+            vec2 iq = floor(id.xy * 64. + .5);
+            vec2 p_h1 = fract(iq * vec2(123.34, 456.21)); p_h1 += dot(p_h1, p_h1 + 45.32); float h1 = fract(p_h1.x * p_h1.y);
+            vec2 p_h2 = fract((iq + 17.31) * vec2(123.34, 456.21)); p_h2 += dot(p_h2, p_h2 + 45.32); float h2 = fract(p_h2.x * p_h2.y);
+            vec2 p_h3 = fract((iq + 53.77) * vec2(123.34, 456.21)); p_h3 += dot(p_h3, p_h3 + 45.32); float h3 = fract(p_h3.x * p_h3.y);
+
+            float ang = .9 * sin(iTime * (.35 + .4 * h2) + 6.2832 * h1);
+            vec2 cs = vec2(cos(ang), sin(ang));
+            np.xy = vec2(np.x * cs.x - np.y * cs.y, np.x * cs.y + np.y * cs.x);
+
+            vec3 V = vec3(0, 0, 1), L = normalize(vec3(cos(iTime * .5) * .6, .5, .7));
+
+            vec3 tr = vec3(0.);
+            for (int channel = 0; channel < 3; channel++) {
+                float ior = (channel == 0) ? 2.42 - .045 * 3.0 : ((channel == 1) ? 2.42 : 2.42 + .06 * 3.0);
+                vec3 npo = vec3(-np.xy, np.z);
+                vec3 ne  = vec3(-nc.xy, nc.z);
+                vec3 rd = refract(vec3(0, 0, -1), nc, 1. / ior);
+                rd = reflect(rd, np);
+                rd = reflect(rd, npo);
+                vec3 res_tr = vec3(.015, .018, .026);
+                if (rd.z > .02) {
+                    vec3 ob = refract(rd, -ne, ior);
+                    if (dot(ob, ob) > .5) {
+                        vec3 d0 = ob;
+                        float t_e = iTime * .12, c_e = cos(t_e), s_e = sin(t_e);
+                        ob.xz = mat2(c_e, -s_e, s_e, c_e) * ob.xz;
+                        vec3 col = mix(vec3(.006, .008, .014), vec3(.30, .36, .48), smoothstep(-.7, 1., ob.y)) * .55;
+                        col += vec3(1., .93, .82) * 16. * smoothstep(.96, .99, dot(d0, L));
+                        col += vec3(.55, .72, 1.) * 9. * smoothstep(.93, .97, dot(ob, normalize(vec3(-.7, .35, .6))));
+                        col += vec3(1., .65, .45) * 7. * smoothstep(.94, .975, dot(ob, normalize(vec3(.8, -.15, .55))));
+                        col += vec3(1.) * 6. * (1. - smoothstep(.02, .06, abs(ob.x + .4))) * smoothstep(-.1, .15, ob.z) * (1. - smoothstep(.6, .95, abs(ob.y)));
+                        col += vec3(.9, .95, 1.) * 5. * smoothstep(.88, .96, ob.y);
+                        res_tr = col;
+                    }
+                } else {
+                    rd = reflect(rd, ne);
+                    rd = reflect(rd, vec3(np.y, -np.x, np.z));
+                    if (rd.z > .02) {
+                        vec3 ob = refract(rd, -nc, ior);
+                        if (dot(ob, ob) > .5) {
+                            vec3 d0 = ob;
+                            float t_e = iTime * .12, c_e = cos(t_e), s_e = sin(t_e);
+                            ob.xz = mat2(c_e, -s_e, s_e, c_e) * ob.xz;
+                            vec3 col = mix(vec3(.006, .008, .014), vec3(.30, .36, .48), smoothstep(-.7, 1., ob.y)) * .55;
+                            col += vec3(1., .93, .82) * 16. * smoothstep(.96, .99, dot(d0, L));
+                            col += vec3(.55, .72, 1.) * 9. * smoothstep(.93, .97, dot(ob, normalize(vec3(-.7, .35, .6))));
+                            col += vec3(1., .65, .45) * 7. * smoothstep(.94, .975, dot(ob, normalize(vec3(.8, -.15, .55))));
+                            col += vec3(1.) * 6. * (1. - smoothstep(.02, .06, abs(ob.x + .4))) * smoothstep(-.1, .15, ob.z) * (1. - smoothstep(.6, .95, abs(ob.y)));
+                            col += vec3(.9, .95, 1.) * 5. * smoothstep(.88, .96, ob.y);
+                            res_tr = col * .55;
+                        }
+                    }
+                }
+                if (channel == 0) tr.r = res_tr.r;
+                else if (channel == 1) tr.g = res_tr.g;
+                else tr.b = res_tr.b;
+            }
+
+            vec3 refl_d = reflect(-V, nc);
+            vec3 d0_r = refl_d;
+            float t_r = iTime * .12, c_r = cos(t_r), s_r = sin(t_r);
+            refl_d.xz = mat2(c_r, -s_r, s_r, c_r) * refl_d.xz;
+            vec3 refl = mix(vec3(.006, .008, .014), vec3(.30, .36, .48), smoothstep(-.7, 1., refl_d.y)) * .55;
+            refl += vec3(1., .93, .82) * 16. * smoothstep(.96, .99, dot(d0_r, L));
+            refl += vec3(.55, .72, 1.) * 9. * smoothstep(.93, .97, dot(refl_d, normalize(vec3(-.7, .35, .6))));
+            refl += vec3(1., .65, .45) * 7. * smoothstep(.94, .975, dot(refl_d, normalize(vec3(.8, -.15, .55))));
+            refl += vec3(1.) * 6. * (1. - smoothstep(.02, .06, abs(refl_d.x + .4))) * smoothstep(-.1, .15, refl_d.z) * (1. - smoothstep(.6, .95, abs(refl_d.y)));
+            refl += vec3(.9, .95, 1.) * 5. * smoothstep(.88, .96, refl_d.y);
+
+            vec3 pas = .5 + .5 * cos(6.2832 * (h1 + vec3(0., .33, .67)));
+            vec3 tint = mix(vec3(1.), pas, .06 + .55 * step(.93, h3));
+
+            float Fr = .172 + .828 * pow(1. - max(nc.z, 0.), 5.);
+            float ao = mix(.3, 1., smoothstep(0., .07, m));
+            vec3 stone = refl * Fr + tr * (1. - Fr) * pow(tint, vec3(2.)) * ao;
+
+            vec3 nm = normalize(vec3(nc.xy * .3, 1.));
+            vec3 metal_d = reflect(-V, nm);
+            vec3 d0_m = metal_d;
+            float t_m = iTime * .12, c_m = cos(t_m), s_m = sin(t_m);
+            metal_d.xz = mat2(c_m, -s_m, s_m, c_m) * metal_d.xz;
+            vec3 metal_env = mix(vec3(.006, .008, .014), vec3(.30, .36, .48), smoothstep(-.7, 1., metal_d.y)) * .55;
+            metal_env += vec3(1., .93, .82) * 16. * smoothstep(.96, .99, dot(d0_m, L));
+            metal_env += vec3(.55, .72, 1.) * 9. * smoothstep(.93, .97, dot(metal_d, normalize(vec3(-.7, .35, .6))));
+            metal_env += vec3(1., .65, .45) * 7. * smoothstep(.94, .975, dot(metal_d, normalize(vec3(.8, -.15, .55))));
+            metal_env += vec3(1.) * 6. * (1. - smoothstep(.02, .06, abs(metal_d.x + .4))) * smoothstep(-.1, .15, metal_d.z) * (1. - smoothstep(.6, .95, abs(metal_d.y)));
+            metal_env += vec3(.9, .95, 1.) * 5. * smoothstep(.88, .96, metal_d.y);
+
+            vec3 metal = metal_env * vec3(.9, .88, .84) * .45 + .01;
+            metal *= mix(1., .25, id.z);
+
+            vec3 col_res = mix(stone, metal, gm);
+            col_res *= 1.1 / (1. + .015 * dot(q, q));
+            col_res = col_res * (2.51 * col_res + .03) / (col_res * (2.43 * col_res + .59) + .14);
+            acc += pow(clamp(col_res, 0., 1.), vec3(.4545));
+        }
+    }
+    acc /= 4.;
+    vec2 p_dith = fract((u + fract(iTime)) * vec2(123.34, 456.21)); p_dith += dot(p_dith, p_dith + 45.32);
+    o = vec4(acc + (fract(p_dith.x * p_dith.y) - .5) / 255., 1);
+}

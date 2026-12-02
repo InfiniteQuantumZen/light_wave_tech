@@ -1,0 +1,163 @@
+#define S smoothstep(
+
+void mainImage( out vec4 O, vec2 u )
+{
+    float localTime = mod(iTime, 6.0);
+    u = (u + u - iResolution.xy) / iResolution.y;
+
+    float T = localTime,
+          k = S .12, .88, .5 - .5 * cos(T * .157) ),
+          e = mix( .52 + .07 * sin(T * .31), 1.5, k ),
+          a = T * .22;
+
+    vec3 x = vec3( sin(a), 0, -cos(a) ),
+         V = vec3( -x.z, tan(e), x.x ) * cos(e),
+         o = V * mix( 4.6 + .35 * sin(T * .17), 3.4, k ),
+         v = normalize( cross(V, x) * u.y + x * u.x - V * 2.5 );
+
+    // Save camera origin before `o` becomes the surface hit point
+    vec3 camPos = o;
+
+    float A = 1. - v.y * v.y,
+          Y = (dot(o.xz, o.xz) + .45) / A,
+          X = dot(o.xz, v.xz) * 2. / A,
+          y = (o.y - .55) / v.y,
+          s = (X + y) / 3.,
+          p = (Y + y * X) / 3. - s * s,
+          q = (y - s) * (s * s - X * s + Y) / 2. + .7 / v.y / A,
+          m = p * p * p + q * q,
+          w = sqrt(-p),
+          b = -sign(q) * pow( abs(q) + sqrt(m), 1. / 3. );
+
+    u = m > 0. ? vec2(b - p / b - s)
+               : 2. * w * cos( acos(q / p / w) / 3. - vec2(0, 4.1888) ) - s;
+
+    a = v.y < 0. ? u.y > 0. ? u.y : u.x : 60.;
+
+    A = length( (o += v * a).xz );
+    A = sin( 28. * atan(o.z, o.x) ) * sin( 28. * log(A + .04) - 11.76 / (A * A + .45) + 8.164 * T );
+
+    float fog = S 20., 55., a );
+    float pattern = S .02, .98, mix( S 1., -1., A / fwidth(A) ), .5, fog ) );
+
+    // Analytical surface normal of the wormhole funnel: y = 0.55 - 0.7 / (r^2 + 0.45)
+    float r2 = dot(o.xz, o.xz) + .45;
+    vec3 surfN = normalize(vec3(-1.4 * o.x / (r2 * r2), 1.0, -1.4 * o.z / (r2 * r2)));
+
+    // --- Colorful spinning light sprites ---
+    vec3 spriteGlow = vec3(0.0);
+    vec3 surfaceLight = vec3(0.0);
+    const int NUM_SPRITES = 50;
+
+    for (int i = 0; i < NUM_SPRITES; i++)
+    {
+        float fi = float(i);
+        float seed1 = fract(fi * 0.6180339887);
+        float seed2 = fract(fi * 0.3819660113 + 0.27);
+
+        // Travel lifecycle [0, 1) from center throat out toward the sides
+        float speed = mix(0.14, 0.24, seed2);
+        float life = fract(iTime * speed + seed1);
+        float fade = smoothstep(0.0, 0.12, life) * smoothstep(1.0, 0.72, life);
+
+        // Radial reach grows faster the further they travel from the center
+        float r = 0.12 + 7.0 * pow(life, 1.75);
+        r += 0.35 * life * sin(iTime * (1.5 + seed2) + fi * 2.1);
+
+        // Spin around the axis (faster near center) + spiral winding + gentle meander
+        float angle = seed1 * 6.2831853
+                    + iTime * (0.9 + 1.4 / (r + 0.5))
+                    + life * 6.5
+                    + 0.35 * sin(iTime * 1.4 + fi * 3.7);
+
+        // Follow the wormhole funnel height and hover slightly above it
+        float funnelY = 0.55 - 0.7 / (r * r + 0.45);
+        float hover = mix(0.12, 0.65, life) + 0.14 * sin(iTime * 2.1 + fi * 4.3);
+        vec3 spritePos = vec3(cos(angle) * r, funnelY + hover, sin(angle) * r);
+
+        // Vibrant cycling palette per sprite
+        float hue = fract(seed2 + iTime * 0.04 + life * 0.25);
+        vec3 spriteCol = 0.55 + 0.45 * cos(6.2831853 * (hue + vec3(0.0, 0.33, 0.67)));
+
+        // Illuminate the wormhole surface near this sprite
+        if (a < 55.0)
+        {
+            vec3 toLight = spritePos - o;
+            float lightDist2 = dot(toLight, toLight);
+            float diff = max(dot(surfN, normalize(toLight)), 0.0);
+            float atten = 1.0 / (1.0 + lightDist2 * 1.8);
+            surfaceLight += spriteCol * (0.25 + 0.75 * diff) * atten * fade;
+        }
+
+        // Ray-to-sprite closest distance for the glowing orb + halo
+        vec3 toSprite = spritePos - camPos;
+        float tProj = dot(toSprite, v);
+        if (tProj > 0.0)
+        {
+            vec3 closest = camPos + v * tProj;
+            vec3 dVec = spritePos - closest;
+            float d2 = dot(dVec, dVec);
+
+            // Smoothly hide sprites that pass behind the front wall of the funnel
+            float vis = smoothstep(a + 0.05, a - 0.15, tProj);
+
+            float radius = mix(0.035, 0.09, life);
+            float rr = radius * radius;
+            float core = exp(-d2 / (rr * 0.25));
+            float halo = (rr * 1.4) / (d2 + rr * 0.6);
+
+            spriteGlow += (spriteCol * halo + (vec3(0.85) + spriteCol) * core) * fade * vis;
+        }
+    }
+
+    // Combine lit monochrome vortex + additive sprite glows, then soft-tonemap
+    vec3 col = vec3(pattern) * (0.55 + 1.15 * surfaceLight * (1.0 - fog));
+    col += spriteGlow;
+    col = col / (1.0 + 0.35 * col);
+
+    O = vec4(col, 1.0);
+}
+
+
+
+
+
+
+/*#define S smoothstep(
+
+void mainImage( out vec4 O, vec2 u )
+{
+    float localTime = mod(iTime, 6.0);
+    u = (u + u - iResolution.xy) / iResolution.y;
+
+    float T = localTime,
+          k = S .12, .88, .5 - .5 * cos(T * .157) ),
+          e = mix( .52 + .07 * sin(T * .31), 1.5, k ),
+          a = T * .22;
+
+    vec3 x = vec3( sin(a), 0, -cos(a) ),
+         V = vec3( -x.z, tan(e), x.x ) * cos(e),
+         o = V * mix( 4.6 + .35 * sin(T * .17), 3.4, k ),
+         v = normalize( cross(V, x) * u.y + x * u.x - V * 2.5 );
+
+    float A = 1. - v.y * v.y,
+          Y = (dot(o.xz, o.xz) + .45) / A,
+          X = dot(o.xz, v.xz) * 2. / A,
+          y = (o.y - .55) / v.y,
+          s = (X + y) / 3.,
+          p = (Y + y * X) / 3. - s * s,
+          q = (y - s) * (s * s - X * s + Y) / 2. + .7 / v.y / A,
+          m = p * p * p + q * q,
+          w = sqrt(-p),
+          b = -sign(q) * pow( abs(q) + sqrt(m), 1. / 3. );
+
+    u = m > 0. ? vec2(b - p / b - s)
+               : 2. * w * cos( acos(q / p / w) / 3. - vec2(0, 4.1888) ) - s;
+
+    a = v.y < 0. ? u.y > 0. ? u.y : u.x : 60.;
+
+    A = length( (o += v * a).xz );
+    A = sin( 28. * atan(o.z, o.x) ) * sin( 28. * log(A + .04) - 11.76 / (A * A + .45) + 8.164 * T );
+
+    O = vec4( S .02, .98, mix( S 1., -1., A / fwidth(A) ), .5, S 20., 55., a ) ) ) );
+}*/

@@ -127,4 +127,5 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
     // ORDERED DITHER -> PURE BLACK / PURE WHITE, nothing in between
     float d = B8(fragCoord) - 0.5;
     fragColor = vec4(vec3(step(0.5 + d*0.3, v)), 1.0);
+
 }

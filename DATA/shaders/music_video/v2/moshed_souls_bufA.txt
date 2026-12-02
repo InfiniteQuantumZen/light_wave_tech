@@ -1,0 +1,55 @@
+// Fork of "mosh" by ProfessorPixels. https://shadertoy.com/view/sX3XWr
+// 2026-11-17 22:23:58
+
+// Fork of "ProfessorPixels' Template" by ProfessorPixels. https://shadertoy.com/view/McdcR4
+// 2026-10-10 09:54:28
+
+#define R iResolution.xy
+#define N normalize
+#define v2 vec2
+#define v3 vec3
+#define v4 vec4
+
+vec4 h4(vec4 X) {
+    uvec4 x=floatBitsToUint(X);
+    x=((x>>8U)^x.yzwx)*11111111U;
+    x=((x>>8U)^x.yzwx)*11111111U;
+    x=((x>>8U)^x.yzwx)*11111111U;
+    x=((x>>8U)^x.yzwx)*11111111U;
+    return v4(x)/float(0xffffffffU);
+}
+#define sm(p,a,b) smoothstep(a,b,p)
+
+vec4 s(v3 p) {
+    float l=length(p);
+    v3 a=N(sin(l*3.-v3(0,1,2)));
+    p=a*dot(a,p)-cross(a,p);
+    v4 L=l-v4(0,.025,.05,1);
+    v4 O=(1.-fract(iTime+L*3.+h4(v4(floor((N(p)+.5)*30.),1)).x))*sm(L,1.,0.)*3.;
+    return max(O,v4(0));
+}
+
+void mainImage(out v4 O,v2 F){
+    v2 sF=F/R;
+    v2 U=vec2(0.0, 0.0),S=v2(1),P=sF;
+    for (int i=0;i<8;i++) {
+        float fc=fract(P[i%2]),s=h4(v4(floor(P),floor(iTime*16.),i)).x;
+        if (fc<s) {
+            P[i%2]=floor(P[i%2])*2.+fc/s;
+            S[i%2]*=s;
+        }
+        else {
+            P[i%2]=floor(P[i%2])*2.+1.+(fc-s)/(1.-s);
+            U[i%2]+=s*S[i%2];
+            S[i%2]*=(1.-s);
+        }
+    }
+    v2 V=sF-U-S*.5;
+    float D=1.+max(0.,h4(v4(floor(P),1,1)).y-.5);
+    V=V*D+S*.5+U;
+    F=V*R;
+    v3 t=N(v3(F+F-R,-R.y)),sp=v3(0,0,1),p=sp+t*h4(v4(F,iTime,1)).x*.02;
+    O=v4(0);
+    for (int d;d++<40;p+=t*.02)O+=s(p);
+    O=tanh(O*.04);
+}

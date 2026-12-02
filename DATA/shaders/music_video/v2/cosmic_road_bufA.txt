@@ -1,0 +1,234 @@
+#define h(p)   fract(sin(dot(p, vec2(127.1, 311.7))) * 4e3)
+#define L(p,b) length(p - vec2(b,0) * clamp(p/b, 0.,1.))
+#define R      iResolution.xy
+
+// --- SPACE FBM NOISE FUNCTIONS ---
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i + vec2(0.0,0.0)), hash(i + vec2(1.0,0.0)), u.x),
+               mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), u.x), u.y);
+}
+
+// Fractional Brownian Motion (FBM) for nebulas
+float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    vec2 shift = vec2(100.0);
+    mat2 rot = mat2(cos(0.5), sin(0.5), -sin(0.5), cos(0.5));
+    for (int i = 0; i < 5; ++i) {
+        v += a * noise(p);
+        p = rot * p * 2.0 + shift;
+        a *= 0.5;
+    }
+    return v;
+}
+
+// Neon glow function based on signed distance field (SDF)
+vec3 neonGlow(float d, float t, float g, vec3 color) {
+    float mask = smoothstep(t, 0.0, d); // Crisp core line
+    float glow = exp(-d * g);            // Smooth exponential bloom
+    return color * (mask + glow * 0.6);
+}
+
+// Box Signed Distance Function (SDF)
+float sdBox(vec3 p, vec3 b) {
+    vec3 q = abs(p) - b;
+    return length(max(q,0.0)) + min(max(q.x,max(q.y,q.z)),0.0);
+}
+
+mat2 rot2D(float a) {
+    float s=sin(radians(a)), c=cos(radians(a));
+    return mat2(c,s,-s,c);
+}
+
+// Procedural geometry for a single neon grid layer
+float getLayerSDF(vec2 uv, float timeOffset) {
+    vec2 c = floor(uv);
+    vec2 p = uv - c - 0.5;
+    vec2 a = abs(p);
+    vec2 S = sign(p), s = vec2(0.0);
+    
+    // Mirroring points
+    float d3 = min(length(a - vec2(.5, 0)), length(a - vec2(0, .5))) - 0.05;
+    
+    if(a.x < a.y) { a = a.yx; s.y = S.y; }
+    else { s.x = S.x; }
+    
+    bool on = h(c + s * 0.5) < 0.5 + 0.05 * sin(iTime * 2.0 + timeOffset - length(c + s*.5));
+    float x = on ? 0.5 : 0.0;
+    float d66 = on ? L(a, x) : 3.0;
+    
+    float rt = h(c),       lf = h(c - vec2(1,0)),
+          up = h(c + 9.),  dn = h(c - vec2(0,1) + 9.);
+    
+    float n = step(rt, 0.5) + step(lf, 0.5) + step(up, 0.5) + step(dn, 0.5);
+    float d7 = min(d66, abs(length(p) - .15 + step(.5, abs(n - 1.))));
+    
+    if(h(c) > 0.5 + .05 * sin(iTime * 2.0 + timeOffset - length(c + s*.5))) {
+        a.x = -a.x;
+    }
+    
+    vec2 r = vec2(a.x + a.y, a.y - a.x) * 0.7071;
+    return min(L(r, 0.7071), d7);
+}
+
+// Computes the left-right weaving curve of the road based on forward depth (Z)
+float getRoadCurve(float z) {
+    return sin(z * 0.05) * 4.0 + cos(z * 0.02) * 2.0;
+}
+
+// Boundaries to cut the infinite repeat into a defined highway strip
+float space_die(vec3 p) {
+    return abs(p.x) - 4.5;
+}
+
+// Raymarching scene function
+float map(vec3 p) {
+    p.x -= getRoadCurve(p.z);
+    if (abs(p.x) > 4.5) return space_die(p); 
+    
+    // Grid tiling step repeats
+    p.z = mod(p.z + 1.1, 2.2) - 1.1;
+    p.x = mod(p.x + 1.1, 2.2) - 1.1;
+    p.y += 1.8; 
+    p.y += sin(iTime * 2.0 + p.z * 0.5) * 0.05; // Gentle waving motion
+    
+    return sdBox(p, vec3(1.0, 0.2, 1.0)); // Flattened tiles
+}
+
+void mainImage(out vec4 O, vec2 I)
+{
+    vec3 finalColor = vec3(0.0);
+    vec2 uvScreen = (I - .5 * R.xy) / R.y;
+    
+    // --- CAMERA ENGINE ---
+    float speed = iTime * 8.0; // Forward driving speed
+    vec3 ro = vec3(0.0, 0.0, speed);
+    ro.x += getRoadCurve(ro.z); // Center camera onto the curved track
+    
+    // Target look-ahead vector setup for banking rotations
+    float lookAhead = 15.0;
+    vec3 target = vec3(getRoadCurve(ro.z + lookAhead), -0.5, ro.z + lookAhead);
+    vec3 forward = normalize(target - ro);
+    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), forward));
+    vec3 upDir = normalize(cross(forward, right));
+    
+    // Dynamic camera tilt based on road curve intensity
+    float curveDeriv = (getRoadCurve(ro.z + 1.0) - getRoadCurve(ro.z)) * 0.5;
+    right.xy *= rot2D(curveDeriv * 15.0);
+    
+    vec3 rd = normalize(forward + uvScreen.x * right + uvScreen.y * upDir);
+    
+    // Raymarching Loop
+    float d, t = 0.0;
+    int maxSteps = 90;
+    for(int i = 0; i < maxSteps; i++) {
+        vec3 p = ro + rd * t;
+        d = map(p);
+        if(d < 0.001 || t > 60.0) break;
+        t += d;
+    }
+
+    // --- HORIZON RAINBOW PORTAL GEN ---
+    // Calculate vector coordinate distance to the far focal center point of the portal
+    vec2 portalCenter = uvScreen - vec2(curveDeriv * 0.5, -0.1); 
+    portalCenter.y -= 0.10;
+    float portalDist = length(portalCenter);
+    
+    // Continuous shifting spectral rainbow rings emerging from the portal core
+    vec3 rainbowColor = 0.5 + 0.5 * cos(vec3(0.0, 2.0, 4.0) - portalDist * 15.0 + iTime * 4.0);
+    // Soft wide volumetric backdrop glow for the portal
+    vec3 portalGlow = rainbowColor * exp(-portalDist * 4.0) * 1.5;
+    // Intense bright energy center core
+    portalGlow += vec3(0.8, 0.9, 1.0) * exp(-portalDist * 15.0) * 2.0;
+
+    // Road Rendering Branch
+    if(d < 0.001) {
+        vec3 p = ro + rd * t;
+        
+        vec3 localP = p;
+        localP.x -= getRoadCurve(localP.z);
+        localP.z = mod(localP.z + 1.1, 2.2) - 1.1;
+        localP.x = mod(localP.x + 1.1, 2.2) - 1.1;
+        localP.y += 1.8;
+        
+        vec3 n = abs(localP);
+        vec2 faceUV = (n.x > n.y && n.x > n.z) ? localP.yz : (n.y > n.z ? localP.xz : localP.xy);
+        
+        // --- FRACTAL TEXTURE WARP LOGIC ---
+        vec2 u = faceUV;
+        vec4 o_frac = vec4(1.0, 2.0, 3.0, 0.0);
+        vec4 z = o_frac;
+        vec2 v_frac = R;
+        
+        for (float a = .5, t_f = iTime, i_f = 0.0; ++i_f < 12.0; ) {
+            v_frac = cos(++t_f - 7.0 * u * pow(a += .03, i_f)) - 5.0 * u;
+            u += tanh(40. * dot(u *= mat2(cos(i_f + .02 * t_f - z.wxzw * 11.)), u) * cos(1e2 * u.yx + t_f)) / 2e2
+               + .2 * a * u
+               + cos(4. / exp(dot(o_frac.xy, o_frac.xy) / 1e2) + t_f) / 3e2;
+            
+            o_frac += (1. + cos(z + t_f)) / length((1. + i_f * dot(v_frac, v_frac)) * sin(1.5 * u / (.5 - dot(u, u)) - 9. * u.yx + t_f));
+        }
+        o_frac = 100.6 / (min(o_frac, 13.) + 164. / o_frac) - dot(u, u) / 250.0;
+        
+        // --- MULTI-LAYER NEON GRID DRAW ---
+        vec3 roadNeon = vec3(0.0);
+        const int LAYERS = 3; 
+        
+        for(int i = 0; i < LAYERS; i++) {
+            float depth = float(i) / float(LAYERS);
+            float scale = 5.0 + depth * 3.0;
+            
+            vec2 neonUV = u * scale;
+            float d_neon = getLayerSDF(neonUV, depth * 8.0);
+            
+            vec3 layerColor = 0.5 + 0.5 * cos(vec3(0.0, 1.5, 3.0) + depth * 3.0 + iTime * 0.7) + o_frac.xyz;
+            
+            float thickness = 0.02 / (1.0 + depth * 1.5);
+            float glowIntensity = 20.0 - depth * 6.0;
+            
+            vec3 layerGlow = neonGlow(d_neon, thickness, glowIntensity, layerColor);
+            roadNeon = max(roadNeon, layerGlow * (1.0 - depth * 0.3));
+        }
+        
+        // Linear fade/fog factor based on depth distance
+        float fogFactor = exp(-0.04 * t);
+        vec3 roadColor = (roadNeon * o_frac.xyz) * fogFactor;
+        
+        // Blend road out directly inside the portal glow vector bounds
+        finalColor = mix(portalGlow, roadColor, fogFactor);
+    }
+    
+    // --- SPACE ENVIRONMENT SKY RENDERING ---
+    // Project background UVs relative to camera ray projections
+    vec2 spaceUV = rd.xy * 3.0 + vec2(rd.z, 0.0);
+    spaceUV.x += iTime * 0.01;
+    spaceUV.y += sin(iTime * 0.005) * 0.1;
+    
+    float n1 = fbm(spaceUV * 1.0);
+    float n2 = fbm(spaceUV * 2.0 + vec2(1.5));
+    float n3 = fbm(spaceUV * 0.5 - vec2(2.0));
+    
+    vec3 nebulaColor = vec3(0.0);
+    nebulaColor.r = pow(n1, 3.0) * 0.4; // Red cloud structures
+    nebulaColor.g = pow(n2, 4.0) * 0.2; // Subtle green emissions
+    nebulaColor.b = pow(n3, 2.0) * 0.6; // Deep blue nebula body
+    
+    // Non-flickering static stars calculation via structural harsh step hash clipping
+    float stars = pow(hash(floor(rd.xy * 300.0)), 20.0) * 1.5;
+    
+    vec3 spaceBackground = nebulaColor + vec3(stars);
+    
+    // Fallback assignment: Sky vs foreground blend
+    if (d >= 0.001) {
+        finalColor = max(spaceBackground, portalGlow);
+    }
+    
+    O = vec4(finalColor, 1.0);
+}

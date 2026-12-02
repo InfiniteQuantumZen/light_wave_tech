@@ -1,0 +1,113 @@
+#define L(a) length(sin(a+sin(6.*a.yx+sin(9.*a+sin(13.*a.yx)))))/i,//
+#define S(a) a += sin(a.yx*5. + i + o.xy*2.)/i + .833/i*o.
+#define r(a) mat2(cos(a + asin(vec4(0,1,-1,0))))
+#define S3(p) p /= dot(p, p); p = fract(p) - 0.5;
+#define G(p, s) p = floor(p * s) / s;
+#define F(p, a) p = abs(p * r(a)); p.y -= 0.5;
+
+#define Q(p) p *= r(round(atan(p.x, p.y) * 4.) / 4.)
+#define M4(p) p = abs(p) - 0.5; p *= r(0.785); p = abs(p) - 0.2;
+#define T3(p) p *= r(floor(atan(p.x, p.y) * 6.) / 6.); p.x -= clamp(p.x, 0.1, 0.5);
+#define K(p) p = abs(mod(p, 2.) - 1.); if(p.x < p.y) p = p.yx;
+#define D(p) p.xy = vec2(log(length(p.xy)), atan(p.y, p.x));
+#define Q2(p) p = abs(p-1.)-abs(p+1.)+p;
+#define iterations 12
+#define formuparam 0.53
+
+#define volsteps 20
+#define stepsize 0.1
+
+#define zoom   0.800
+#define tile   0.850
+#define speed  0.010 
+
+#define brightness 0.0015
+#define darkmatter 0.300
+#define distfading 0.730
+#define saturation 0.850
+float happy_star(vec2 uv, float anim)
+{
+    uv = abs(uv);
+    vec2 pos = min(uv.xy/uv.yx, anim);
+    float p = (2.0 - pos.x - pos.y);
+    return (2.0+p*(p*p-1.5)) / (uv.x+uv.y);      
+}
+void mainImage( out vec4 o, vec2 u )
+{
+    vec2 R = iResolution.xy, v, p, q;
+    vec2 uv4 = ( u - .5*iResolution.xy ) / iResolution.y;
+    vec2 uv3=u.xy/iResolution.xy-.5;
+	uv3.y*=iResolution.y/iResolution.x;
+	vec3 dir=vec3(uv3*zoom,1.);
+	float time=iTime*speed+.25;
+
+	//mouse rotation
+
+	vec3 from=vec3(1.,.5,0.5);
+	
+	
+	//volumetric rendering
+	float s=0.1,fade=1.;
+	vec3 v2=vec3(0.);
+	for (int r=0; r<volsteps; r++) {
+		vec3 p=from+s*dir*.5;
+		p = abs(vec3(tile)-mod(p,vec3(tile*2.))); // tiling fold
+		float pa,a=pa=0.;
+		for (int i=0; i<iterations; i++) { 
+			p=abs(p)/dot(p,p)-formuparam;
+            p.xy*=mat2(cos(iTime*0.01),sin(iTime*0.01),-sin(iTime*0.01),cos(iTime*0.01));// the magic formula
+			a+=abs(length(p)-pa); // absolute sum of average change
+			pa=length(p);
+		}
+		float dm=max(0.,darkmatter-a*a*.001); //dark matter
+		a*=a*a; // add contrast
+		if (r>6) fade*=1.3-dm; // dark matter, don't render near
+		//v+=vec3(dm,dm*.5,0.);
+		v2+=fade;
+		v2+=vec3(s,s*s,s*s*s*s)*a*brightness*fade; // coloring based on distance
+		fade*=distfading; // distance fading
+		s+=stepsize;
+	}
+	v2=mix(vec3(length(v2)),v2,saturation); //color adjust
+    
+    u = (u+u-R)/4./R.y;  
+    u=normalize(vec3(u,0.12)).xy;
+    M4(u);
+    float t = iTime, n = 20., c, s2, f,f2, i;
+    u.x += .5;
+    u /= 1.-0.3*dot(u,u);
+    u.x -= .5;
+       M4(u);
+     f2 = floor(t/3. + 4.5*u.y + 3.*u.y);
+    f = floor(t/3. + 4.5*u.x + 3.*u.y);
+    u.x += f*.1 + t/16.;
+       u.y += f2*.1 + t/16.;
+    u *= .6+.4*sin(1e5*f);
+      M4(u);
+   
+    v = 4.*u;  
+    for (o *= i; i++<n; v = .8*v + .2*q)
+        o.r   += L(v)
+        o.gba += L(u)
+        v *= 1.2*mat2(c = cos(i), s2 = -sin(i), -s2, c),
+        S(v) xy,
+        u = -1.2*u,
+        S(u) yz,
+        o = o.argb,
+        o.r *=.995,
+        p = v,
+        q = u,
+        u = .8*u + .2*p;      
+    o = pow(o.bgra/4.,vec4(12,9,5,1)) + .1;
+    o /= 1.-.05*dot(o,o);
+    o *= .13 + o.b;
+    o.r *= 1.1;
+    o.g = pow(o.g, .8)*v2.x*.03;
+    o.b *= .85;
+    o.b > o.g*2. ? o.b /= 2. : i;
+    
+    uv4 *= 2.0 * ( cos(iTime * 2.0) -2.5); // scale
+    float anim = sin(iTime * 12.0) * 0.1 + 1.0;  // anim between 0.9 - 1.1 
+   o*= vec4(happy_star(uv4, anim) * vec3(0.5,0.5,0.5)*4., 1.0);
+
+}

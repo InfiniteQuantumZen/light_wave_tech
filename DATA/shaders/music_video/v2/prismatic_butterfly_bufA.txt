@@ -1,0 +1,31 @@
+float noise2(vec2 p) {
+    return texture(iChannel1, p).r;
+}
+
+float pattern(vec2 p) {
+    return noise2(p * 0.2);
+}
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = (fragCoord * 2.0 - iResolution.xy) / iResolution.y;
+
+    float dist = dot(uv, uv);
+
+    // Guard against normalize(vec2(0.0)) -> NaN on odd window resolutions
+    vec2 dir = length(uv) > 0.0 ? normalize(uv) : vec2(0.0);
+
+    // Scale and speed
+    float x = abs(dir.x) * 0.1 - iTime * 0.05;
+    float y = dir.y * 0.16 - iTime * 0.1;
+
+    vec2 p = vec2(x, y) + dist * 0.08;
+    float n1 = pattern(p);
+    float n2 = pattern(p + vec2(0.0,  0.006));
+    float n3 = pattern(p + vec2(0.0, -0.006));
+
+    vec3 col = vec3(n2, n1, n3) - dist * 1.6;
+    col = tanh(col * 2.0);
+
+    // Write all 4 channels directly without reading uninitialized memory
+    fragColor = vec4(col, 1.0);
+}
