@@ -1,4 +1,4 @@
-2026-12-02: currently running the v1 and using it through PSVR2 while writing this.
+2026-12-02 phase2_research: currently running the v1 and using it through PSVR2 while writing this.
 Here are the research notes for the v2 before implementation and testing steps.
 
 Initial steps taken to test v1 which run butter smooth as a "one shotted" python code.
