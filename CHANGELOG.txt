@@ -12,6 +12,11 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+∎ 2026-12-03:
+- Added these (multimonitor test):
+  - TOOLS/multidisplay_test/multi_driver_pygame.py
+  - TOOLS/multidisplay_test/multi_driver_glfw.py
+
 ________________________________________
 ∎∎∎ 2026-12-02: Light Wave Tech v0.1.4:
 The following major changes and additions were made. This is v0.1.4 and the author is pleased with it.
