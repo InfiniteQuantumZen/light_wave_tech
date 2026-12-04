@@ -35,7 +35,8 @@ class ShaderConfig:
     texture_1: str | None = None
     texture_2: str | None = None
 
-def intro_countdown(ctx: moderngl.Context, screen_w, screen_h, is_done=None, min_seconds=2.0, countdown_seconds=3.0):
+def intro_countdown(ctx: moderngl.Context, screen_w, screen_h, is_done=None, min_seconds=2.0, \
+                    countdown_seconds=3.0, focus_warning: str | None = None, is_focused=None):
     start_time = time.perf_counter()
     intro_surface = pygame.Surface((screen_w, screen_h), flags=pygame.SRCALPHA)
 
@@ -117,6 +118,11 @@ def intro_countdown(ctx: moderngl.Context, screen_w, screen_h, is_done=None, min
         1: large_font_2.render("1", True, (255, 255, 255)),
     }
 
+    warning_surf = None
+    if focus_warning:
+        warning_font = pygame.font.SysFont("Consolas", 34, bold=True)
+        warning_surf = warning_font.render(focus_warning, True, (255, 215, 50))
+
     fade_out_seconds = min(0.6, countdown_seconds * 0.25)
     countdown_start = None
     clock = pygame.time.Clock()
@@ -159,6 +165,19 @@ def intro_countdown(ctx: moderngl.Context, screen_w, screen_h, is_done=None, min
             intro_surface.blit(loading_text_2, ((screen_w // 2) - 310, 640))
             intro_surface.blit(dots, ((screen_w // 2) + 210, 650))
 
+            # Optional: update live during loading so clicking the screen clears the warning
+            if is_focused is not None:
+                if is_focused():
+                    warning_surf = None
+                elif warning_surf is None:
+                    # Focus was lost mid-loading (e.g. Task Manager opened during countdown)
+                    warning_font = pygame.font.SysFont("Consolas", 34, bold=True)
+                    warning_surf = warning_font.render(
+                        "WINDOW UNFOCUSED - CLICK SCREEN TO ENABLE +/- SONG RATING",
+                        True,
+                        (255, 215, 50),
+                    )
+            )
         else:
             # --- PHASE 2: Quick "3 - 2 - 1" + fade-out ---
             cd_elapsed = elapsed_time - countdown_start
@@ -182,6 +201,15 @@ def intro_countdown(ctx: moderngl.Context, screen_w, screen_h, is_done=None, min
             intro_surface.blit(transmission_text_2, ((screen_w // 2) - 410, 610))
             intro_surface.blit(transmission_text_3, ((screen_w // 2) - 410, 710))
             intro_surface.blit(digit_surf, ((screen_w // 2) + 180, 720))
+
+
+        if warning_surf is not None:
+            # Subtle blink/pulse so it catches the eye at the bottom-center of 3440x1440
+            warn_pulse = 0.5 + 0.5 * math.sin(elapsed_time * 6.0)
+            warning_surf.set_alpha(int(120 + warn_pulse * 135))
+            warn_x = (screen_w - warning_surf.get_width()) // 2
+            warn_y = int(screen_h * 0.72)  # Around y=1036 on 1440p, well below main text
+            intro_surface.blit(warning_surf, (warn_x, warn_y))
 
         render_texture.write(intro_surface.get_view('1'))
         render_texture.use(location=0)
