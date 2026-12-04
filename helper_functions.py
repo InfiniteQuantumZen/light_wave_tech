@@ -177,7 +177,6 @@ def intro_countdown(ctx: moderngl.Context, screen_w, screen_h, is_done=None, min
                         True,
                         (255, 215, 50),
                     )
-            )
         else:
             # --- PHASE 2: Quick "3 - 2 - 1" + fade-out ---
             cd_elapsed = elapsed_time - countdown_start
