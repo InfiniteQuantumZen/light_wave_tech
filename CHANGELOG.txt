@@ -12,6 +12,13 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+∎ 2026-12-05:
+- Combined single and multimonitor functionality into one master file, now called:
+  32-bit_STEREO_EQ__light_wave_tech_v1.1.12.py which also include various bug fixes
+  and improvements of which some were there prior but some only became visible
+  when multimonitor support was implemented; progress is still ongoing and this
+  main file will be updated a few times in the coming days ahead.
+
 ∎ 2026-12-04:
 - Added MULTIMONITOR_32-bit_STEREO_EQ__light_wave_tech_v1.1.11.py
   - Now having multimonitor support; this is v1 and process is ongoing; developing further as need be, meaning that 
