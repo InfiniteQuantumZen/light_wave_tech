@@ -475,10 +475,12 @@ class PingPongBuffer:
 
     def release(self):
         try:
-            self.tex_read.release()
-            self.tex_write.release()
-            self.fbo_read.release()
-            self.fbo_write.release()
+            print(f"      releasing PingPongBuffer")
+            for attr in ("fbo_read", "fbo_write", "tex_read", "tex_write"):
+                obj = getattr(self, attr, None)
+                if obj is not None:
+                    obj.release()
+                    setattr(self, attr, None)
         except Exception as e:
             print(f"Error releasing PingPongBuffer: {e}")
 
@@ -487,6 +489,16 @@ class ShaderCache:
         self.ctx = ctx
         self.shader_programs: dict[str, tuple[moderngl.Program, moderngl.VertexArray]] = {}
         self.texture_cache: dict[str, Texture] = {}
+        self.ping_pong_cache: dict[str, PingPongBuffer] = {}
+
+    def get_or_create_ping_pong(self, key: str, width: int, height: int) -> PingPongBuffer:
+        if key in self.ping_pong_cache:
+            print(f"  [Cache Hit] PingPongBuffer: {key}")
+            return self.ping_pong_cache[key]
+        print(f"  [Cache Miss] Creating PingPongBuffer: {key} ({width}x{height})")
+        ping_pong = PingPongBuffer(self.ctx, width, height)
+        self.ping_pong_cache[key] = ping_pong
+        return ping_pong
 
     def get_or_load_shader(self, filepath: str) -> tuple[moderngl.Program, moderngl.VertexArray]:
         if filepath in self.shader_programs:
@@ -534,6 +546,14 @@ class ShaderCache:
             except Exception as e:
                 print(f"Error releasing texture resource: {e}")
         self.texture_cache.clear()
+
+        for buf_key, ping_pong in self.ping_pong_cache.items():
+            try:
+                ping_pong.release()
+            except Exception as e:
+                print(f"Error releasing PingPongBuffer '{buf_key}': {e}")
+        self.ping_pong_cache.clear()
+
         print("Cache release complete.")
 
 class ShaderTimelineManager:
@@ -981,21 +1001,12 @@ class ShaderTimelineManager:
                 buffer_a_file = shader_file.replace('.txt', '_bufA.txt')
                 prog_A, vao_A, ping_pong = None, None, None
 
-                # Initialize a dictionary to store unique buffers if it doesn't exist
-                if not hasattr(self, 'shared_ping_pongs'):
-                    self.shared_ping_pongs = {}
-
                 if os.path.exists(buffer_a_file):
                     print(f"   [Detected Buffer A] for {shader_file}")
                     prog_A, vao_A = self.shader_cache.get_or_load_shader(buffer_a_file)
-
-                    #ping_pong = PingPongBuffer(self.ctx, self.width, self.height) << vram ballooning to 12gigs fixed now
-                    # --- NEW: Check if this specific shader already has a PingPong Buffer! ---
-                    if buffer_a_file not in self.shared_ping_pongs:
-                        self.shared_ping_pongs[buffer_a_file] = PingPongBuffer(self.ctx, self.width, self.height)
-
-                    # Fetch the shared buffer instead of creating a new one
-                    ping_pong = self.shared_ping_pongs[buffer_a_file]
+                    ping_pong = self.shader_cache.get_or_create_ping_pong(
+                        buffer_a_file, self.width, self.height
+                    )
                     
                     if 'iResolution' in prog_A:
                         prog_A['iResolution'].value = (self.width, self.height, 1.0)
@@ -1377,24 +1388,28 @@ class TimelineEffectGenerator:
                 return None
 
         # --- Keep only least used shaders for variety ---
-        analyzer = asset_usage_analyzer.AssetUsageAnalyzer("LOG_SHADERS.txt", exclude=asset_usage_analyzer.exclude_list)
-        #stats = analyzer.get_statistics()
-        #print("Statistics:", stats)
-        all_items = analyzer.get_all_items()
-        least_used_items = analyzer.get_least_used(method="median", inclusive=True)
-        print("Least used assets:", least_used_items)
+        if os.path.exists("LOG_SHADERS.txt"):
+            analyzer = asset_usage_analyzer.AssetUsageAnalyzer("LOG_SHADERS.txt", exclude=asset_usage_analyzer.exclude_list)
+            #stats = analyzer.get_statistics()
+            #print("Statistics:", stats)
+            all_items = analyzer.get_all_items()
+            least_used_items = analyzer.get_least_used(method="median", inclusive=True)
+            print("Least used assets:", least_used_items)
         
-        random.shuffle(singular_list)
-        shader_singular_list = []
-        for item in singular_list:
-            if item not in all_items or item in least_used_items:
-                shader_singular_list.append(item)
-        random.shuffle(shader_singular_list)
-        print(f"LEN_singular_list: {len(singular_list)} >> {len(shader_singular_list)}")
+            random.shuffle(singular_list)
+            shader_singular_list = []
+            for item in singular_list:
+                if item not in all_items or item in least_used_items:
+                    shader_singular_list.append(item)
+            random.shuffle(shader_singular_list)
+            print(f"LEN_singular_list: {len(singular_list)} >> {len(shader_singular_list)}")
 
-        # --- Fill the list to be used ---
-        selected_shader_filenames = shader_singular_list[:]
-
+            # --- Fill the list to be used ---
+            selected_shader_filenames = shader_singular_list[:]
+        else:
+            random.shuffle(singular_list)
+            print(f"LEN_singular_list: {len(singular_list)}")
+            selected_shader_filenames = singular_list[:]
 
 
 
@@ -1571,10 +1586,10 @@ class TimelineEffectReconstructor:
             for file in sorted(missing_files):
                 print(f"   - {file}")
 
-        if extra_files:
-            print(f"\n⚠️  DEBUG: Extra files found in '{shader_path}' ({len(extra_files)}):")
-            for file in sorted(extra_files):
-                print(f"   - {file}")
+        #if extra_files:
+        #    print(f"\n⚠️  DEBUG: Extra files found in '{shader_path}' ({len(extra_files)}):")
+        #    for file in sorted(extra_files):
+        #        print(f"   - {file}")
 
         return is_ok
 
