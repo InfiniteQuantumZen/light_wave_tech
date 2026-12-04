@@ -12,6 +12,13 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+∎ 2026-12-04:
+- Added MULTIMONITOR_32-bit_STEREO_EQ__light_wave_tech_v1.1.11.py
+  - Now having multimonitor support; this is v1 and process is ongoing; developing further as need be, meaning that 
+    when physical multimonitor setup is up and running, there might arise need for adjustments; currently starts up, 
+    spins up parallel processes with shared memory and successfully syncs the screens with the shader named
+    beat_flash.txt using these libs: struct, multiprocessing as mp, multiprocessing import shared_memory.
+
 ∎ 2026-12-03:
 - Added these (multimonitor test):
   - TOOLS/multidisplay_test/multi_driver_pygame.py
