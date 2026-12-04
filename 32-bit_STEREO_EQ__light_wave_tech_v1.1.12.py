@@ -1278,6 +1278,13 @@ def force_focus_pygame():
         user32.BringWindowToTop(hwnd)
         user32.SetForegroundWindow(hwnd)
 
+def is_pygame_focused():
+    if sys.platform == "win32":
+        hwnd = pygame.display.get_wm_info()["window"]
+        return ctypes.windll.user32.GetForegroundWindow() == hwnd
+    pygame.event.pump()
+    return pygame.key.get_focused()
+
 #______________________________________________________________________________________________________
 #___HAPTICS/VIBROTACTILE_HF8-SEAT______
 
@@ -2647,6 +2654,12 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         except ValueError:
             print("WASAPI is not available on this system.")
 
+        needs_focus_click = not is_pygame_focused()
+        focus_notice_text = (
+            "WINDOW UNFOCUSED - CLICK SCREEN TO ENABLE +/- SONG RATING"
+            if needs_focus_click else None
+        )
+
         if device_channels > 2:
             #my_song_array, sample_rate, audio_len_seconds = ROG_Theta_71_SUNO_load_and_EQ(playlist_type, audio_path, bass_db=1.7, mid_db=1.7, treble_db=1.7)
 
@@ -2663,7 +2676,10 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
 
             # 2. Run the OpenGL loading screen on the MAIN thread until audio_future.done() is True
             should_continue = helper_functions.intro_countdown(
-                main_ctx, SCREEN_WIDTH, SCREEN_HEIGHT, is_done=audio_future.done
+                main_ctx, SCREEN_WIDTH, SCREEN_HEIGHT, 
+                is_done=audio_future.done,
+                focus_warning=focus_notice_text,
+                is_focused=is_pygame_focused   # Optional: lets the notice clear immediately if clicked
             )
 
             if not should_continue:
@@ -2854,6 +2870,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         # perf_time is used to advance video frames
         start_time = time.perf_counter()
         last_loop_time = start_time
+        current_pygame_time = 0.0
 
         with stream:
             while running:
@@ -2872,6 +2889,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                 # --- Use the tracked time for sync ---
                 # Calculate time in seconds for timeline_manager
                 master_clock_cycle = master_clock.get_dac_time(stream)
+                if master_clock_cycle < 0.0: master_clock_cycle = 0.0
                 current_pygame_time = master_clock_cycle
             
                 # Calculate time in milliseconds for audio sync
@@ -3984,6 +4002,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                                 console_surface_mask.fill(BLACK)
                                 console_surface_mask.blit(mask_image_2, (0, 0))
                                 console_texture_mask.write(console_surface_mask.get_view('1'))
+                                console_mask_uploaded = True
                         elif not console_mask_uploaded:
                             console_texture_mask.write(console_surface_mask.get_view('1'))
                             console_mask_uploaded = True
@@ -4497,8 +4516,8 @@ if __name__ == '__main__':
 
     EVERYTHING         = False
     CORE_EDITION       = False
-    SUMMER_EDITION     = False
-    PSY_TRANCE_EDITION = True
+    SUMMER_EDITION     = True
+    PSY_TRANCE_EDITION = False
     HARDWAVE_EDITION   = False
     CUSTOM_EDITION     = False
 
