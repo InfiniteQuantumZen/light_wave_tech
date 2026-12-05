@@ -85,7 +85,9 @@ from multiprocessing import shared_memory
 
 TARGET_FPS = 60
 #FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/beat_flash_v1.txt"
-FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/beat_flash_v2.txt"
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/beat_flash_v2.txt"
+FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/beat_flash_v3.txt"
+
 SYNC_FORMAT = "5d"  # (sim_time, sync0, sync1, sync2, running_flag)
 SYNC_BYTES = struct.calcsize(SYNC_FORMAT)
 
@@ -197,12 +199,13 @@ def setup_crash_logger(name, filename):
     return logger
 
 def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
-                 mon_x: int = None, mon_y: int = None, ready_event=None):
+                 mon_x: int = None, mon_y: int = None, ready_event=None,
+                 audio_path: str = None):
     """
     Runs on a secondary physical monitor, synced to the main process's beat data.
     """
     logger = setup_crash_logger(f"flash_worker_{monitor_idx}", f"flash_worker_{monitor_idx}.log")
-    ctx = prog = vao = shm = None
+    ctx = prog = vao = shm = audio_tex = None
     fault_file = None
     exit_reason = "unknown"
 
@@ -240,6 +243,10 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
             ready_event.set()
         logger.info("flash_worker ready (display=%s)", monitor_idx)
 
+        if audio_path and "iChannel3" in prog:
+            audio_tex = shader_manager.AudioTexture(ctx, audio_path)
+            prog["iChannel3"].value = 3
+
         while True:
             # Pump events so Windows doesn't mark the secondary window as Not Responding
             for event in pygame.event.get():
@@ -264,6 +271,10 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
             if "iMusicSync1" in prog: prog["iMusicSync1"].value = sync1
             if "iMusicSync2" in prog: prog["iMusicSync2"].value = sync2
 
+            if audio_tex is not None:
+                audio_tex.update(sim_time)
+                audio_tex.use(location=3)
+
             vao.render(moderngl.TRIANGLE_STRIP)
             pygame.display.flip()
             clock.tick(TARGET_FPS)
@@ -279,6 +290,8 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
             vao.release()
         if prog is not None:
             prog.release()
+        if audio_tex is not None:
+            audio_tex.release()
         if ctx is not None:
             ctx.release()
         if shm is not None:
@@ -2231,7 +2244,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                 ev = mp.Event()
                 p = mp.Process(
                     target=flash_worker,
-                    args=(shm.name, mon_idx, w, h, mon_x, mon_y, ev),
+                    args=(shm.name, mon_idx, w, h, mon_x, mon_y, ev, audio_path),
                     daemon=True,
                 )
                 p.start()
