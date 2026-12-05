@@ -17,6 +17,7 @@ ________________________________________________________________________________
   which also include various bug fixes and improvements of which some were there prior but some only became visible 
   when multimonitor support was implemented; progress is still ongoing and this main file will be updated a few times 
   in the coming days ahead.
+
 - Updated shader_manager.py to include some optimizations and bugfixes regarding PingPongBuffer class
   connecting to ShaderCache.release_all().
 
