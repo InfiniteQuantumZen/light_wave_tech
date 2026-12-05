@@ -79,6 +79,7 @@ import ctypes
 from ctypes import wintypes
 import struct
 import logging
+import faulthandler
 import multiprocessing as mp
 from multiprocessing import shared_memory
 
@@ -202,8 +203,17 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
     """
     logger = setup_crash_logger(f"flash_worker_{monitor_idx}", f"flash_worker_{monitor_idx}.log")
     ctx = prog = vao = shm = None
+    fault_file = None
+    exit_reason = "unknown"
 
     try:
+        os.makedirs("logs", exist_ok=True)
+        fault_file = open(os.path.join("logs", f"flash_worker_{monitor_idx}_fault.log"), "a", encoding="utf-8")
+        faulthandler.enable(file=fault_file, all_threads=True)
+
+        logger.info("Starting flash_worker (display=%s, pid=%s, pos=(%s,%s), size=(%s,%s))",
+                    monitor_idx, os.getpid(), mon_x, mon_y, width, height)
+
         init_dpi_and_sdl()
         if mon_x is not None and mon_y is not None:
             os.environ["SDL_VIDEO_WINDOW_POS"] = f"{mon_x},{mon_y}"
@@ -220,7 +230,6 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
 
         ctx = moderngl.create_context()
         prog, vao = shader_manager.load_shadertoy(ctx, FLASH_SHADER_PATH)
-
         if "iResolution" in prog:
             prog["iResolution"].value = (float(width), float(height), 1.0)
 
@@ -229,17 +238,25 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
 
         if ready_event is not None:
             ready_event.set()
+        logger.info("flash_worker ready (display=%s)", monitor_idx)
 
         while True:
             # Pump events so Windows doesn't mark the secondary window as Not Responding
             for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    logger.warning("flash_worker on display %s received pygame.QUIT", monitor_idx)
+                if event.type == pygame.QUIT or (hasattr(pygame, "WINDOWCLOSE") and event.type == pygame.WINDOWCLOSE):
+                    exit_reason = f"pygame_event_{event.type}"
+                    logger.warning("flash_worker on display %s received event=%s", monitor_idx, event)
                     return
 
-            sim_time, sync0, sync1, sync2, is_running = struct.unpack_from(SYNC_FORMAT, shm.buf, 0)
-            if is_running < 0.5:
+            unpacked = struct.unpack_from(SYNC_FORMAT, shm.buf, 0)
+            sim_time, sync0, sync1, sync2, is_running = unpacked
+            if is_running < -0.5:
+                exit_reason = f"shm_stop_signal unpacked={unpacked}"
+                logger.info("flash_worker stopping on shm signal (display=%s): %s", monitor_idx, unpacked)
                 break
+            elif is_running < 0.5:
+                logger.warning("Ignored unexpected non-running shm value (display=%s): %s", monitor_idx, unpacked)
+                continue
 
             ctx.clear(0.0, 0.0, 0.0)
             if "iTime" in prog: prog["iTime"].value = sim_time
@@ -250,9 +267,12 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
             vao.render(moderngl.TRIANGLE_STRIP)
             pygame.display.flip()
             clock.tick(TARGET_FPS)
-    except Exception:
-        logger.exception("Unhandled exception in flash_worker (display=%s)", monitor_idx)
+
+    except BaseException as exc:
+        exit_reason = f"exception:{type(exc).__name__}"
+        logger.exception("Unhandled BaseException in flash_worker (display=%s)", monitor_idx)
     finally:
+        logger.info("flash_worker entering finally (display=%s, reason=%s)", monitor_idx, exit_reason)
         if ready_event is not None and not ready_event.is_set():
             ready_event.set()
         if vao is not None:
@@ -264,6 +284,9 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
         if shm is not None:
             shm.close()
         pygame.quit()
+        if fault_file is not None:
+            faulthandler.disable()
+            fault_file.close()
 
 # ---
 
@@ -1313,7 +1336,7 @@ class HF8SerialRumble:
     def __init__(self, port="AUTO", vid=None, pid=None):
         self.ser = None
         self.port = None
-        self.is_connected = False
+        self._connected = False
 
         self.forces = {"bass": 0.0, "snare": 0.0, "hihat": 0.0}
         self.end_times = {"bass": 0.0, "snare": 0.0, "hihat": 0.0}
@@ -1323,6 +1346,9 @@ class HF8SerialRumble:
             self._connect_direct(port)
         else:
             self._auto_detect(vid=vid, pid=pid)
+
+    def is_connected(self) -> bool:
+        return bool(self._connected and self.ser is not None and self.ser.is_open)
 
     def _open_port(self, port_name, timeout=0.15):
         """
@@ -1366,7 +1392,7 @@ class HF8SerialRumble:
         status = self._probe_hf8(ser)
         self.ser = ser
         self.port = port_name
-        self.is_connected = True
+        self._connected = True
         print(f"HF8 connected on {port_name} | Status: {status or 'No reply (check power/mode)'}")
         if status and ",A1" in status:
             print("WARNING: HF8 is in 3.5mm Audio Mode! Short/hold button for USB Mode.")
@@ -1393,7 +1419,7 @@ class HF8SerialRumble:
             if status:
                 self.ser = ser
                 self.port = p.device
-                self.is_connected = True
+                self._connected = True
                 print(f"HF8 auto-detected on {p.device} ({p.description}) | Status: {status}")
                 if ",A1" in status:
                     print("WARNING: HF8 is in 3.5mm Audio Mode! Switch to USB Mode.")
@@ -1404,7 +1430,7 @@ class HF8SerialRumble:
         print("HF8 not detected (check 12V power brick & USB cable). Continuing without HF8.")
 
     def _apply_hardware(self):
-        if not self.is_connected or not self.ser or not self.ser.is_open:
+        if not self.is_connected():
             return
 
         buttock_boost = 1.5  # e.g., +50% intensity for motors 2 & 3
@@ -1430,7 +1456,7 @@ class HF8SerialRumble:
                 self.ser.write("".join(commands).encode("ascii"))
             except serial.SerialException:
                 print("HF8 disconnected!")
-                self.is_connected = False
+                self._connected = False
                 self.last_motor_vals = [-1] * 8
                 try:
                     self.ser.close()
@@ -1476,7 +1502,7 @@ class HF8SerialRumble:
             except serial.SerialException:
                 pass
         self.ser = None
-        self.is_connected = False
+        self._connected = False
         self.last_motor_vals = [-1] * 8
 
 #______________________________________________________________________________________________________
@@ -1502,8 +1528,10 @@ class XboxControllerRumble:
         self.right_end_time = 0.0
         self.current_left = 0.0
         self.current_right = 0.0
+        self._connected = self.check_connection()
 
-        self.is_connected = self.check_connection()
+    def is_connected(self) -> bool:
+        return self._connected
 
     def check_connection(self):
         """
@@ -1520,7 +1548,7 @@ class XboxControllerRumble:
         Internal function that sends both current states to the controller.
         """
 
-        if not self.is_connected:
+        if not self._connected:
             return
 
         vibration = XINPUT_VIBRATION()
@@ -1530,14 +1558,14 @@ class XboxControllerRumble:
         result = xinput.XInputSetState(self.controller_id, ctypes.byref(vibration))
         
         # If the controller gets unplugged mid-game, update our tracker
-        if result != 0 and self.is_connected:
+        if result != 0 and self._connected:
             print("Controller disconnected!")
-            self.is_connected = False
+            self._connected = False
             
         # If the controller gets plugged back in mid-game, update our tracker
-        elif result == 0 and not self.is_connected:
+        elif result == 0 and not self._connected:
             print("Controller connected!")
-            self.is_connected = True
+            self._connected = True
 
     def rumble_left(self, force, duration):
         """
@@ -2133,6 +2161,10 @@ def drain_video_queue(video_queue):
 #___MAIN_LOOP_FUNCTION_________________
 
 def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_path, playlist_index=0, playlist_type="CORE"):
+    if sys.platform == "win32":
+        # ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000003)
+
     main_logger = setup_crash_logger("main", "main_crash.log")
     multimonitor_support = False
     shm = None
@@ -2203,7 +2235,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                     daemon=True,
                 )
                 p.start()
-                workers.append(p)
+                workers.append((mon_idx, p))
                 ready_events.append(ev)
 
             for ev in ready_events:
@@ -2576,7 +2608,10 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         # ~950 songs (as a whole) and bass/snare/hihat separately; improves especially SUNO v5 sync
         # ---
         anim_data_bass_filepath  = f"{audio_sync_data_base_folder}/{audio_base_filename}_bass_keyframes.csv"
-        anim_data_1 = load_animation_data(anim_data_bass_filepath, target_rms=0.33, clip_max=1.0)
+        if playlist_type == "CORE" or playlist_type == "SUMMER":
+            anim_data_1 = load_animation_data(anim_data_bass_filepath, target_rms=0.33, clip_max=1.0)
+        else:
+            anim_data_1 = load_animation_data(anim_data_bass_filepath)
         anim_data_index_1 = 0
         anim_max_index_1 = len(anim_data_1) - 1
 
@@ -3932,57 +3967,72 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                     #______________________________________________________________________________________________________
                     #___APPLY_CONTROLLER_RUMBLE___(vibrotactile)
 
-                    _, _, _, rumble_xbox_left_sync, rumble_xbox_right_sync, \
-                    prev_amplitude_bass_rumble_xbox, prev_amplitude_snare_rumble_xbox, \
-                    anim_data_index_1_rumble_xbox, anim_data_index_2_rumble_xbox, \
-                    anim_data_index_3_rumble_xbox = Get_Rumble_Sync(
-                        anim_data_1, anim_data_2, anim_data_3, 
-                        anim_data_index_1_rumble_xbox, anim_data_index_2_rumble_xbox, anim_data_index_3_rumble_xbox,
-                        anim_max_index_1_rumble_xbox, anim_max_index_2_rumble_xbox, anim_max_index_3_rumble_xbox,
-                        prev_amplitude_bass_rumble_xbox, prev_amplitude_snare_rumble_xbox,
-                        audio_time_elapsed_rumble_xbox
-                    )
+                    xbox_1_connected = xbox_rumble_1.is_connected()
+                    xbox_2_connected = xbox_rumble_2.is_connected()
+                    xbox_active = xbox_1_connected or xbox_2_connected
+                    hf8_active = hf8_seat.is_connected()
 
-                    rumble_hf8_bass, rumble_hf8_snare, rumble_hf8_hihat, _, _, \
-                    prev_amplitude_bass_rumble_hf8, prev_amplitude_snare_rumble_hf8, \
-                    anim_data_index_1_rumble_hf8, anim_data_index_2_rumble_hf8, \
-                    anim_data_index_3_rumble_hf8 = Get_Rumble_Sync(
-                        anim_data_1, anim_data_2, anim_data_3, 
-                        anim_data_index_1_rumble_hf8, anim_data_index_2_rumble_hf8, anim_data_index_3_rumble_hf8,
-                        anim_max_index_1_rumble_hf8, anim_max_index_2_rumble_hf8, anim_max_index_3_rumble_hf8,
-                        prev_amplitude_bass_rumble_hf8, prev_amplitude_snare_rumble_hf8,
-                        audio_time_elapsed_rumble_hf8
-                    )
+                    if xbox_active:
+                        _, _, _, rumble_xbox_left_sync, rumble_xbox_right_sync, \
+                        prev_amplitude_bass_rumble_xbox, prev_amplitude_snare_rumble_xbox, \
+                        anim_data_index_1_rumble_xbox, anim_data_index_2_rumble_xbox, \
+                        anim_data_index_3_rumble_xbox = Get_Rumble_Sync(
+                            anim_data_1, anim_data_2, anim_data_3, 
+                            anim_data_index_1_rumble_xbox, anim_data_index_2_rumble_xbox, anim_data_index_3_rumble_xbox,
+                            anim_max_index_1_rumble_xbox, anim_max_index_2_rumble_xbox, anim_max_index_3_rumble_xbox,
+                            prev_amplitude_bass_rumble_xbox, prev_amplitude_snare_rumble_xbox,
+                            audio_time_elapsed_rumble_xbox
+                        )
 
-                    target_left_force, target_left_duration = rumble_xbox_left_sync
-                    target_right_force, target_right_duration = rumble_xbox_right_sync
-                    #print(f"rumble_left_sync: {rumble_xbox_left_sync}")
-                    #print(f"rumble_right_sync: {rumble_xbox_right_sync}")
+                        target_left_force, target_left_duration = rumble_xbox_left_sync
+                        target_right_force, target_right_duration = rumble_xbox_right_sync
+                        #print(f"rumble_left_sync: {rumble_xbox_left_sync}")
+                        #print(f"rumble_right_sync: {rumble_xbox_right_sync}")
 
-                    # 2. Finally, apply the requested rumbles!
-                    if target_left_force > 0.7 and target_right_force > 0.7:
-                        xbox_rumble_1.rumble_left(force=1.0, duration=0.09) #duration=0.08)
-                        xbox_rumble_1.rumble_right(force=1.0, duration=0.09) # duration=0.08)
+                        # 2. Finally, apply the requested rumbles!
+                        if target_left_force > 0.7 and target_right_force > 0.7:
+                            if xbox_1_connected:
+                                xbox_rumble_1.rumble_left(force=1.0, duration=0.09) #duration=0.08)
+                                xbox_rumble_1.rumble_right(force=1.0, duration=0.09) # duration=0.08)
+                            if xbox_2_connected:
+                                xbox_rumble_2.rumble_left(force=1.0, duration=0.09) #duration=0.08)
+                                xbox_rumble_2.rumble_right(force=1.0, duration=0.09) #duration=0.08)
+                        else:
+                            if target_left_force > 0.0:
+                                if xbox_1_connected:
+                                    xbox_rumble_1.rumble_left(force=target_left_force, duration=target_left_duration)
+                                if xbox_2_connected:
+                                    xbox_rumble_2.rumble_left(force=target_left_force, duration=target_left_duration)
 
-                        xbox_rumble_2.rumble_left(force=1.0, duration=0.09) #duration=0.08)
-                        xbox_rumble_2.rumble_right(force=1.0, duration=0.09) #duration=0.08)
+                            if target_right_force > 0.0:
+                                if xbox_1_connected:
+                                    xbox_rumble_1.rumble_right(force=target_right_force, duration=target_right_duration)
+                                if xbox_2_connected:
+                                    xbox_rumble_2.rumble_right(force=target_right_force, duration=target_right_duration)
 
-                        #hf8_seat.update(bass_sync=(1.0, 0.08), snare_sync=(1.0, 0.08), hihat_sync=(1.0, 0.08))
-                        hf8_seat.update(bass_sync=(1.0, 0.08), snare_sync=(1.0, 0.09), hihat_sync=(1.0, 0.09)) 
-                    else:
-                        if target_left_force > 0.0:
-                            xbox_rumble_1.rumble_left(force=target_left_force, duration=target_left_duration)
-                            xbox_rumble_2.rumble_left(force=target_left_force, duration=target_left_duration)
+                        # 3. Always run update to handle shutting them down when timers expire
+                        if xbox_1_connected:
+                            xbox_rumble_1.update()
+                        if xbox_2_connected:
+                            xbox_rumble_2.update()
 
-                        if target_right_force > 0.0:
-                            xbox_rumble_1.rumble_right(force=target_right_force, duration=target_right_duration)
-                            xbox_rumble_2.rumble_right(force=target_right_force, duration=target_right_duration)
-                        
-                        hf8_seat.update(bass_sync=rumble_hf8_bass, snare_sync=rumble_hf8_snare, hihat_sync=rumble_hf8_hihat) 
+                    if hf8_active:
+                        rumble_hf8_bass, rumble_hf8_snare, rumble_hf8_hihat, _, _, \
+                        prev_amplitude_bass_rumble_hf8, prev_amplitude_snare_rumble_hf8, \
+                        anim_data_index_1_rumble_hf8, anim_data_index_2_rumble_hf8, \
+                        anim_data_index_3_rumble_hf8 = Get_Rumble_Sync(
+                            anim_data_1, anim_data_2, anim_data_3, 
+                            anim_data_index_1_rumble_hf8, anim_data_index_2_rumble_hf8, anim_data_index_3_rumble_hf8,
+                            anim_max_index_1_rumble_hf8, anim_max_index_2_rumble_hf8, anim_max_index_3_rumble_hf8,
+                            prev_amplitude_bass_rumble_hf8, prev_amplitude_snare_rumble_hf8,
+                            audio_time_elapsed_rumble_hf8
+                        )
 
-                    # 3. Always run update to handle shutting them down when timers expire
-                    xbox_rumble_1.update()
-                    xbox_rumble_2.update()
+                        if rumble_hf8_bass[0] > 0.7 and max(rumble_hf8_snare[0], rumble_hf8_hihat[0]) > 0.7:
+                            #hf8_seat.update(bass_sync=(1.0, 0.08), snare_sync=(1.0, 0.08), hihat_sync=(1.0, 0.08))
+                            hf8_seat.update(bass_sync=(1.0, 0.09), snare_sync=(1.0, 0.09), hihat_sync=(1.0, 0.09)) 
+                        else:
+                            hf8_seat.update(bass_sync=rumble_hf8_bass, snare_sync=rumble_hf8_snare, hihat_sync=rumble_hf8_hihat) 
 
                     #______________________________________________________________________________________________________
 
@@ -4187,10 +4237,14 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                                 audio_sync_data["sync_value_3"],
                                 1.0
                             )
-                        for p in workers:
+                        for mon_idx, p in workers:
                             if not p.is_alive() and p.pid not in dead_workers_logged:
                                 dead_workers_logged.add(p.pid)
-                                msg = f"flash_worker (pid={p.pid}) exited unexpectedly with exitcode={p.exitcode}"
+                                msg = (
+                                    f"flash_worker (mon={mon_idx}, pid={p.pid}) exited unexpectedly "
+                                    f"with exitcode={p.exitcode} at sim_time={sim_time:.2f}s "
+                                    f"song='{os.path.basename(audio_path)}'"
+                                )
                                 main_logger.error(msg)
                                 print(f"[ERROR] {msg}")
                     # ---
@@ -4205,8 +4259,8 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         # --- multimonitor ---
         if multimonitor_support:
             # Signal workers to exit cleanly
-            struct.pack_into(SYNC_FORMAT, shm.buf, 0, sim_time, 0.0, 0.0, 0.0, 0.0)
-            for p in workers:
+            struct.pack_into(SYNC_FORMAT, shm.buf, 0, sim_time, 0.0, 0.0, 0.0, -1.0)
+            for _, p in workers:
                 p.join(timeout=2.0)
 
             shm.close()
@@ -4283,10 +4337,10 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
 
         if multimonitor_support and shm is not None:
             try:
-                struct.pack_into(SYNC_FORMAT, shm.buf, 0, sim_time, 0.0, 0.0, 0.0, 0.0)
+                struct.pack_into(SYNC_FORMAT, shm.buf, 0, sim_time, 0.0, 0.0, 0.0, -1.0)
             except Exception:
                 pass
-            for p in workers:
+            for _, p in workers:
                 p.join(timeout=2.0)
                 if p.is_alive():
                     p.terminate()
@@ -4505,7 +4559,7 @@ if __name__ == '__main__':
 # TRY rainbow vortex + zoom/rot
 
 
-    NUM_SESSIONS = 3
+    NUM_SESSIONS = 2
     #NUM_SESSIONS = 1
 
     session_precalc_data = []
@@ -4516,8 +4570,8 @@ if __name__ == '__main__':
 
     EVERYTHING         = False
     CORE_EDITION       = False
-    SUMMER_EDITION     = True
-    PSY_TRANCE_EDITION = False
+    SUMMER_EDITION     = False
+    PSY_TRANCE_EDITION = True
     HARDWAVE_EDITION   = False
     CUSTOM_EDITION     = False
 
