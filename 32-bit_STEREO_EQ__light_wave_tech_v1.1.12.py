@@ -74,7 +74,8 @@ from concurrent.futures import ProcessPoolExecutor
 import threading
 import queue
 
-# --- multimonitor ---
+#______________________________________________________________________________________________________
+#___MULTIMONITOR_____________________________
 import ctypes
 from ctypes import wintypes
 import struct
@@ -84,9 +85,27 @@ import multiprocessing as mp
 from multiprocessing import shared_memory
 
 TARGET_FPS = 60
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/beat_flash_v1.txt"
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/beat_flash_v2.txt"
-FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/beat_flash_v3.txt"
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v1.txt"
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v2.txt"
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v3.txt"
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v4.txt"
+FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v5.txt"
+
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_eq_3.txt"
+# ^^^ THIS WAS GOOD WHEN ADDING FLASH AND MOVING HIGHER AND MAKING IT WIDER AND MAYBE WAVE TO THE CENTER
+
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_lines_boxes.txt"
+# ^^^ THIS WAS GOOD WHEN ADDING FLASH
+
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_waves.txt"
+# ^^^ THIS WAS GOOD WHEN ADDING FLASH
+
+
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_eq_1.txt"
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_eq_2.txt"
+#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_rainbow.txt"
+# ^^^ NOT_SO_GOOD "AS IS" BUT COULD BE USED FOR VISUALS ON TOP 
+
 
 SYNC_FORMAT = "5d"  # (sim_time, sync0, sync1, sync2, running_flag)
 SYNC_BYTES = struct.calcsize(SYNC_FORMAT)
@@ -123,6 +142,27 @@ def configure_win32_prototypes():
 
     user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     user32.ShowWindow.restype = wintypes.BOOL
+
+    user32.SetActiveWindow.argtypes = [wintypes.HWND]
+    user32.SetActiveWindow.restype = wintypes.HWND
+
+    user32.AllowSetForegroundWindow.argtypes = [wintypes.DWORD]
+    user32.AllowSetForegroundWindow.restype = wintypes.BOOL
+
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongW.restype = wintypes.LONG
+
+    user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
+    user32.SetWindowLongW.restype = wintypes.LONG
+
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.IsIconic.restype = wintypes.BOOL
+
+    user32.GetShellWindow.argtypes = []
+    user32.GetShellWindow.restype = wintypes.HWND
+
+    user32.GetDesktopWindow.argtypes = []
+    user32.GetDesktopWindow.restype = wintypes.HWND
 
 def get_monitor_rects():
     """
@@ -200,12 +240,12 @@ def setup_crash_logger(name, filename):
 
 def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
                  mon_x: int = None, mon_y: int = None, ready_event=None,
-                 audio_path: str = None):
+                 audio_path: str = None, main_pid: int = None):
     """
     Runs on a secondary physical monitor, synced to the main process's beat data.
     """
     logger = setup_crash_logger(f"flash_worker_{monitor_idx}", f"flash_worker_{monitor_idx}.log")
-    ctx = prog = vao = shm = audio_tex = None
+    ctx = prog = vao = shm = image_tex = audio_tex = None
     fault_file = None
     exit_reason = "unknown"
 
@@ -231,6 +271,24 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
         else:
             pygame.display.set_mode((width, height), flags, display=monitor_idx, vsync=0)
 
+        pygame.mouse.set_visible(False)
+        if sys.platform == "win32":
+            configure_win32_prototypes()
+            worker_hwnd = pygame.display.get_wm_info()["window"]
+            user32 = ctypes.windll.user32
+            GWL_EXSTYLE = -20
+            WS_EX_TOOLWINDOW = 0x00000080
+            WS_EX_NOACTIVATE = 0x08000000
+            ex_style = user32.GetWindowLongW(worker_hwnd, GWL_EXSTYLE)
+            user32.SetWindowLongW(
+                worker_hwnd,
+                GWL_EXSTYLE,
+                ex_style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            )
+            if main_pid is not None:
+                user32.AllowSetForegroundWindow(main_pid)
+        pygame.event.pump()
+
         ctx = moderngl.create_context()
         prog, vao = shader_manager.load_shadertoy(ctx, FLASH_SHADER_PATH)
         if "iResolution" in prog:
@@ -242,6 +300,12 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
         if ready_event is not None:
             ready_event.set()
         logger.info("flash_worker ready (display=%s)", monitor_idx)
+
+        if "iChannel0" in prog:
+            #image_tex = shader_manager.Texture(ctx, "RGBAnoise_medium_256x256.png")
+            #image_tex = shader_manager.Texture(ctx, "RGBAnoise_large_512x512.png")
+            image_tex = shader_manager.Texture(ctx, "RGBAnoise_extra_large_1024x1024.png")
+            prog["iChannel0"].value = 0
 
         if audio_path and "iChannel3" in prog:
             audio_tex = shader_manager.AudioTexture(ctx, audio_path)
@@ -271,6 +335,10 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
             if "iMusicSync1" in prog: prog["iMusicSync1"].value = sync1
             if "iMusicSync2" in prog: prog["iMusicSync2"].value = sync2
 
+            if image_tex is not None:
+                image_tex.update(sim_time)
+                image_tex.use(location=0)
+
             if audio_tex is not None:
                 audio_tex.update(sim_time)
                 audio_tex.use(location=3)
@@ -290,6 +358,8 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
             vao.release()
         if prog is not None:
             prog.release()
+        if image_tex is not None:
+            image_tex.release()
         if audio_tex is not None:
             audio_tex.release()
         if ctx is not None:
@@ -300,8 +370,6 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
         if fault_file is not None:
             faulthandler.disable()
             fault_file.close()
-
-# ---
 
 #______________________________________________________________________________________________________
 #___CONFIG_____________________________
@@ -1295,29 +1363,43 @@ def force_focus_pygame():
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
 
-    fg_hwnd = user32.GetForegroundWindow()
-    if fg_hwnd == hwnd:
-        return
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
 
+    fg_hwnd = user32.GetForegroundWindow()
     fg_thread = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
     cur_thread = kernel32.GetCurrentThreadId()
 
-    if fg_thread and fg_thread != cur_thread:
-        user32.AttachThreadInput(cur_thread, fg_thread, True)
-        try:
+    if fg_hwnd != hwnd:
+        if fg_thread and fg_thread != cur_thread:
+            attached = bool(user32.AttachThreadInput(cur_thread, fg_thread, True))
+            try:
+                user32.BringWindowToTop(hwnd)
+                user32.SetForegroundWindow(hwnd)
+                user32.SetActiveWindow(hwnd)
+                user32.SetFocus(hwnd)
+            finally:
+                if attached:
+                    user32.AttachThreadInput(cur_thread, fg_thread, False)
+        else:
             user32.BringWindowToTop(hwnd)
             user32.SetForegroundWindow(hwnd)
+            user32.SetActiveWindow(hwnd)
             user32.SetFocus(hwnd)
-        finally:
-            user32.AttachThreadInput(cur_thread, fg_thread, False)
     else:
-        user32.BringWindowToTop(hwnd)
-        user32.SetForegroundWindow(hwnd)
+        user32.SetActiveWindow(hwnd)
+        user32.SetFocus(hwnd)
+
+    pygame.event.pump()
 
 def is_pygame_focused():
     if sys.platform == "win32":
+        pygame.event.pump()
         hwnd = pygame.display.get_wm_info()["window"]
-        return ctypes.windll.user32.GetForegroundWindow() == hwnd
+        return (
+            ctypes.windll.user32.GetForegroundWindow() == hwnd
+            and bool(pygame.key.get_focused())
+        )
     pygame.event.pump()
     return pygame.key.get_focused()
 
@@ -2212,18 +2294,24 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
 
         # 2026-11-30: Needed to force focus on pygame window for the song rating to work correctly.
         term_hwnd = None
-        if sys.platform == "win32":
+        if sys.platform == "win32" and playlist_index == 0:
             configure_win32_prototypes()
             user32 = ctypes.windll.user32
-            term_hwnd = user32.GetForegroundWindow()
+            cand_hwnd = user32.GetForegroundWindow()
+            if cand_hwnd and cand_hwnd not in (user32.GetShellWindow(), user32.GetDesktopWindow()):
+                term_hwnd = cand_hwnd
 
         # Create primary OpenGL window and focus it FIRST before spawning secondary workers
         pygame.display.set_caption("Lightwave Tech")
         screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), flags, vsync=1)
         os.environ.pop("SDL_VIDEO_WINDOW_POS", None)
-        force_focus_pygame()
+        pygame.mouse.set_visible(False)
+
         if term_hwnd and sys.platform == "win32":
-            user32.ShowWindow(term_hwnd, 6)  # SW_MINIMIZE
+            hwnd = pygame.display.get_wm_info()["window"]
+            if term_hwnd != hwnd:
+                user32.ShowWindow(term_hwnd, 6)  # SW_MINIMIZE
+        force_focus_pygame()
 
         screen_info = pygame.display.Info()
         actual_width, actual_height = screen_info.current_w, screen_info.current_h
@@ -2244,15 +2332,21 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                 ev = mp.Event()
                 p = mp.Process(
                     target=flash_worker,
-                    args=(shm.name, mon_idx, w, h, mon_x, mon_y, ev, audio_path),
+                    args=(shm.name, mon_idx, w, h, mon_x, mon_y, ev, audio_path, os.getpid()),
                     daemon=True,
                 )
                 p.start()
                 workers.append((mon_idx, p))
                 ready_events.append(ev)
 
-            for ev in ready_events:
-                ev.wait(timeout=3.0)
+            # Poll while pumping events so Windows doesn't mark the main window unresponsive
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                pygame.event.pump()
+                if all(ev.is_set() or not proc.is_alive() for ev, (_, proc) in zip(ready_events, workers)):
+                    break
+                time.sleep(0.02)
+
             force_focus_pygame()
         # ---
 
@@ -2763,7 +2857,10 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
 
             # 2. Run the OpenGL loading screen on the MAIN thread until audio_future.done() is True
             should_continue = helper_functions.intro_countdown(
-                main_ctx, SCREEN_WIDTH, SCREEN_HEIGHT, is_done=audio_future.done
+                main_ctx, SCREEN_WIDTH, SCREEN_HEIGHT, 
+                is_done=audio_future.done,
+                focus_warning=focus_notice_text,
+                is_focused=is_pygame_focused   # Optional: lets the notice clear immediately if clicked
             )
 
             if not should_continue:
@@ -2920,6 +3017,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         last_loop_time = start_time
         current_pygame_time = 0.0
 
+        force_focus_pygame()
         with stream:
             while running:
 
