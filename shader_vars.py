@@ -34,9 +34,80 @@ PREDEFINED_TRIUNE_EFFECTS = {
 
 # Singular Effects List
 SINGULAR_EFFECT_LIST = [
+    "bw_vortex.txt",
+    "cyber_rain.txt",
+    "dark_space_ripple.txt",
+    "fractal_tunnel_1124A.txt",
+    "gaz_shader_77.txt",
+    "hex_spiral.txt",
+    "light_tunnel_252.txt",
+    "moshed_souls.txt",
+    "roots_of_cconsciousness.txt",
+    "spectral_caustic.txt",
+    "warping_blue.txt",
+    "zebra_tunnel.txt",
+
+    "circuit_with_stars.txt",
+    "circular_wave_1.txt",
+    "circular_wave_2.txt",
+    "cosmic_road.txt",
+    "cyber-crystalline_singularity.txt",
+    "energy_grid.txt",
+    "ethereal_solids.txt",
+    "inside_diamond.txt",
+    "lilac_lotus.txt",
+    "mandala_cross.txt",
+    "mandelbox.txt",
+    "prismatic_butterfly.txt",
+    "rainbow_fractallo.txt",
+    "singularity_tunnel.txt",
+    "some_bw_thing.txt",
+    "some_thing.txt",
+    "synth_flight.txt",
+    "tri_path_copper_cruise.txt",
+    "tunnel_illusion.txt",
+    "twisted_rainbow_tunnel.txt",
+    "voronoi_box.txt",
+    "ethereal_magma.txt",
+    "abstract_instinct.txt",
+    "artifakt.txt",
+    "bw_cube_factory.txt",
+    "fractalic_cube.txt",
+    "fractal_tunnel_4.txt",
+    "hexagonal_hive_lattice.txt",
+    "hw1_daetoya.txt",
+    "inception_tunnel.txt",
+    "indigo_galaxy_tunnel.txt",
+    "menger_structured.txt",
+    "menger_tunnel_neon.txt",
+    "mosaic_and_figure.txt",
+    "nebula_dive.txt",
+    "negative_ellipse.txt",
+    "neon_colorful_tunnel.txt",
+    "neon_honeycombs.txt",
+    "noise_pattern.txt",
+    "noise_with_stars.txt",
+    "pattern_016_be_slow_relax.txt",
+    "pattern_019_forget.txt",
+    "pattern_020_in_eye_of_the_opal.txt",
+    "pattern_021_cyber_connect.txt",
+    "pattern_023_xeno.txt",
+    "plasma_singularity.txt",
+    "prism_catacombs.txt",
+    "prism_tunnel.txt",
+    "pyramid_light.txt",
+    "rainbow_crystal_inverter.txt",
+    "rainbow_xor_rotozoom.txt",
+    "rotating_light.txt",
+    "rotating_light_normal.txt",
+    "shining_hope_star.txt",
+    "shining_hope_star_rainbow.txt",
+    "tunnel_fractal_vision.txt",
+    "vortex_art.txt",
     "cyana.txt",
     "sky_blobs.txt",
     "crack_monochrome.txt",
+    "crack_monochrome_glitch.txt",
     "evolving_galaxy.txt",
     "rainbow_glow_march.txt",
     "disco_maze.txt",
@@ -461,6 +532,420 @@ SINGULAR_EFFECT_LIST = [
 # Map any shader filename to its required textures. 
 # Shaders not listed here will fallback to default/null materials.
 SHADER_MATERIAL_REGISTRY = {
+    "bw_vortex.txt": {
+        "material_1": "DATA/shaders/music_video/v2/bw_vortex_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "cyber_rain.txt": {
+        "material_1": "DATA/shaders/music_video/v2/cyber_rain_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "dark_space_ripple.txt": {
+        "material_1": "DATA/shaders/music_video/v2/dark_space_ripple_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "fractal_tunnel_1124A.txt": {
+        "material_1": "DATA/shaders/music_video/v2/fractal_tunnel_1124A_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "gaz_shader_77.txt": {
+        "material_1": "DATA/shaders/music_video/v2/gaz_shader_77_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "hex_spiral.txt": {
+        "material_1": "DATA/shaders/music_video/v2/hex_spiral_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "light_tunnel_252.txt": {
+        "material_1": "DATA/shaders/music_video/v2/light_tunnel_252_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "moshed_souls.txt": {
+        "material_1": "DATA/shaders/music_video/v2/moshed_souls_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "roots_of_cconsciousness.txt": {
+        "material_1": "DATA/shaders/music_video/v2/roots_of_cconsciousness_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "spectral_caustic.txt": {
+        "material_1": "DATA/shaders/music_video/v2/spectral_caustic_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "warping_blue.txt": {
+        "material_1": "DATA/shaders/music_video/v2/warping_blue_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "zebra_tunnel.txt": {
+        "material_1": "DATA/shaders/music_video/v2/zebra_tunnel_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "circuit_with_stars.txt": {
+        "material_1": "DATA/shaders/music_video/v2/circuit_with_stars_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "circular_wave_1.txt": {
+        "material_1": "DATA/shaders/music_video/v2/circular_wave_1_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "circular_wave_2.txt": {
+        "material_1": "DATA/shaders/music_video/v2/circular_wave_2_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "cosmic_road.txt": {
+        "material_1": "DATA/shaders/music_video/v2/cosmic_road_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "cyber-crystalline_singularity.txt": {
+        "material_1": "DATA/shaders/music_video/v2/cyber-crystalline_singularity_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "energy_grid.txt": {
+        "material_1": "DATA/shaders/music_video/v2/energy_grid_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "ethereal_solids.txt": {
+        "material_1": "DATA/shaders/music_video/v2/ethereal_solids_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "inside_diamond.txt": {
+        "material_1": "DATA/shaders/music_video/v2/inside_diamond_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "lilac_lotus.txt": {
+        "material_1": "DATA/shaders/music_video/v2/lilac_lotus_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "mandala_cross.txt": {
+        "material_1": "DATA/shaders/music_video/v2/mandala_cross_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "mandelbox.txt": {
+        "material_1": "DATA/shaders/music_video/v2/mandelbox_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "prismatic_butterfly.txt": {
+        "material_1": "DATA/shaders/music_video/v2/prismatic_butterfly_bufA.txt",
+        "material_2": "DATA/textures/gray_noise_256x256.png",
+        "material_3": None,
+        "material_4": None
+    },
+    "rainbow_fractallo.txt": {
+        "material_1": "DATA/shaders/music_video/v2/rainbow_fractallo_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "singularity_tunnel.txt": {
+        "material_1": "DATA/shaders/music_video/v2/singularity_tunnel_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "some_bw_thing.txt": {
+        "material_1": "DATA/shaders/music_video/v2/some_bw_thing_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "some_thing.txt": {
+        "material_1": "DATA/shaders/music_video/v2/some_thing_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "synth_flight.txt": {
+        "material_1": "DATA/shaders/music_video/v2/synth_flight_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "tri_path_copper_cruise.txt": {
+        "material_1": "DATA/shaders/music_video/v2/tri_path_copper_cruise_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "tunnel_illusion.txt": {
+        "material_1": "DATA/shaders/music_video/v2/tunnel_illusion_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "twisted_rainbow_tunnel.txt": {
+        "material_1": "DATA/shaders/music_video/v2/twisted_rainbow_tunnel_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "voronoi_box.txt": {
+        "material_1": "DATA/shaders/music_video/v2/voronoi_box_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "ethereal_magma.txt": {
+        "material_1": "DATA/shaders/music_video/v2/ethereal_magma_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "abstract_instinct.txt": {
+        "material_1": "DATA/shaders/music_video/v2/abstract_instinct_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "artifakt.txt": {
+        "material_1": "DATA/shaders/music_video/v2/artifakt_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "bw_cube_factory.txt": {
+        "material_1": "DATA/shaders/music_video/v2/bw_cube_factory_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "fractalic_cube.txt": {
+        "material_1": "DATA/shaders/music_video/v2/fractalic_cube_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "fractal_tunnel_4.txt": {
+        "material_1": "DATA/shaders/music_video/v2/fractal_tunnel_4_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "hexagonal_hive_lattice.txt": {
+        "material_1": "DATA/shaders/music_video/v2/hexagonal_hive_lattice_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "hw1_daetoya.txt": {
+        "material_1": "DATA/shaders/music_video/v2/hw1_daetoya_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "inception_tunnel.txt": {
+        "material_1": "DATA/shaders/music_video/v2/inception_tunnel_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "indigo_galaxy_tunnel.txt": {
+        "material_1": "DATA/shaders/music_video/v2/indigo_galaxy_tunnel_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "menger_structured.txt": {
+        "material_1": "DATA/shaders/music_video/v2/menger_structured_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "menger_tunnel_neon.txt": {
+        "material_1": "DATA/shaders/music_video/v2/menger_tunnel_neon_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "mosaic_and_figure.txt": {
+        "material_1": "DATA/shaders/music_video/v2/mosaic_and_figure_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "nebula_dive.txt": {
+        "material_1": "DATA/shaders/music_video/v2/nebula_dive_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "negative_ellipse.txt": {
+        "material_1": "DATA/shaders/music_video/v2/negative_ellipse_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "neon_colorful_tunnel.txt": {
+        "material_1": "DATA/shaders/music_video/v2/neon_colorful_tunnel_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "neon_honeycombs.txt": {
+        "material_1": "DATA/shaders/music_video/v2/neon_honeycombs_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "noise_pattern.txt": {
+        "material_1": "DATA/shaders/music_video/v2/noise_pattern_bufA.txt",
+        "material_2": "RGBAnoise_medium_256x256.png",
+        "material_3": None,
+        "material_4": None
+    },
+    "noise_with_stars.txt": {
+        "material_1": "DATA/shaders/music_video/v2/noise_with_stars_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "pattern_016_be_slow_relax.txt": {
+        "material_1": "DATA/shaders/music_video/v2/pattern_016_be_slow_relax_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "pattern_019_forget.txt": {
+        "material_1": "DATA/shaders/music_video/v2/pattern_019_forget_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "pattern_020_in_eye_of_the_opal.txt": {
+        "material_1": "DATA/shaders/music_video/v2/pattern_020_in_eye_of_the_opal_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "pattern_021_cyber_connect.txt": {
+        "material_1": "DATA/shaders/music_video/v2/pattern_021_cyber_connect_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "pattern_023_xeno.txt": {
+        "material_1": "DATA/shaders/music_video/v2/pattern_023_xeno_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "plasma_singularity.txt": {
+        "material_1": "DATA/shaders/music_video/v2/plasma_singularity_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "prism_catacombs.txt": {
+        "material_1": "DATA/shaders/music_video/v2/prism_catacombs_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "prism_tunnel.txt": {
+        "material_1": "DATA/shaders/music_video/v2/prism_tunnel_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "pyramid_light.txt": {
+        "material_1": "DATA/shaders/music_video/v2/pyramid_light_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "rainbow_crystal_inverter.txt": {
+        "material_1": "DATA/shaders/music_video/v2/rainbow_crystal_inverter_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "rainbow_xor_rotozoom.txt": {
+        "material_1": "DATA/shaders/music_video/v2/rainbow_xor_rotozoom_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "rotating_light.txt": {
+        "material_1": "DATA/shaders/music_video/v2/rotating_light_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "rotating_light_normal.txt": {
+        "material_1": "DATA/shaders/music_video/v2/rotating_light_normal_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "shining_hope_star.txt": {
+        "material_1": "DATA/shaders/music_video/v2/shining_hope_star_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "shining_hope_star_rainbow.txt": {
+        "material_1": "DATA/shaders/music_video/v2/shining_hope_star_rainbow_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "tunnel_fractal_vision.txt": {
+        "material_1": "DATA/shaders/music_video/v2/tunnel_fractal_vision_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "vortex_art.txt": {
+        "material_1": "DATA/shaders/music_video/v2/vortex_art_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
     "cyana.txt": {
         "material_1": "DATA/shaders/music_video/v2/cyana_bufA.txt",
         "material_2": None,
@@ -475,6 +960,12 @@ SHADER_MATERIAL_REGISTRY = {
     },
     "crack_monochrome.txt": {
         "material_1": "DATA/shaders/music_video/v2/crack_monochrome_bufA.txt",
+        "material_2": None,
+        "material_3": None,
+        "material_4": None
+    },
+    "crack_monochrome_glitch.txt": {
+        "material_1": "DATA/shaders/music_video/v2/crack_monochrome_glitch_bufA.txt",
         "material_2": None,
         "material_3": None,
         "material_4": None
