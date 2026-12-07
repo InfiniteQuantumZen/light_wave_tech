@@ -1,9 +1,14 @@
+# Example list of the new 32-bit files (with the "0 " prefix)
+
 SUNO_AUDIO_CUSTOM = [
     "0 Behold the infinite unfoldings.wav",
     "0 Eternal Runtime _ glitch ... diffusion~.wav",
     "0 Godspark Ocean of Consciousness.wav",
     "0 Sakura-Coded Truth 5156_xD-916413.wav",
     "0 void_drop 722.3254.8191.wav",
+    "0 Neo-psychedelic Djent Speed Metal _ Cascading Light.wav",
+    "0 Neo-psychedelic Speed Metal _ Cascading Light.wav",
+    "0 Remember the Future.wav",
 ]
 
 SUNO_AUDIO_CORE = [
@@ -110,7 +115,7 @@ SUNO_AUDIO_CORE = [
     "0 Holographic Dawn.wav",
     "0 Holographic Mythoform Vibralexicons.wav",
     "0 Holographic Rapture of the Divine Tryst.wav",
-    "0 Hrīṃ Vajra-Padma Āḥ Hūṃ      (Extend).wav",
+#    "0 Hrīṃ Vajra-Padma Āḥ Hūṃ      (Extend).wav", DID NOT EXISTS?!
     "0 Hyper-Enfolded Connections.wav",
     "0 Hyper-Spatial Reincarnation_ A Fractal Hymn.wav",
     "0 Hyper-Syntax Fractal Cosmogony.wav",
@@ -620,6 +625,7 @@ SUNO_AUDIO_SUMMER = [
 
 SUNO_AUDIO_HARDWAVE = [
 # F:\SUNO_32-BIT_AUDIO\HARDWAVE
+
     "0 432 Hz Held Indefinitely 001.wav",
     "0 432 Hz Held Indefinitely 002.wav",
     "0 Akashic Threshold 001.wav",
@@ -739,10 +745,66 @@ SUNO_AUDIO_HARDWAVE = [
     "0 xUnhandled Exceptions 001.wav",
     "0 xUnhandled Exceptions 001_2.wav",
     "0 xUnhandled Exceptions 002.wav",
+
+    "0 nBinary Prayers to the Quantum y001.wav",
+    "0 nConsciousness Bridge y001.wav",
+    "0 nConsciousness Bridge y002.wav",
+    "0 nConsciousness Expansion y001.wav",
+    "0 nConsciousness Expansion y002.wav",
+    "0 nDivine Algorithm y001.wav",
+    "0 nEternal Transmission y001.wav",
+    "0 nEternal Transmission y002.wav",
+    "0 nEverything Is One Frequency y001.wav",
+    "0 nMorphic Field y001.wav",
+    "0 nMultiversal Tongues y003.wav",
+    "0 nMultiversal Tongues y004.wav",
+    "0 nReborn as Sound y002.wav",
+    "0 nReborn as Sound y003.wav",
+    "0 nTranscendence Protocol y001.wav",
+    "0 nTranscendence Protocol y002.wav",
+    "0 nxGamma Drive y001.wav",
+    "0 xEternal Mother Matrix 001.wav",
+    "0 xInstrumental Multiversal Tongues 001.wav",
+    "0 xMultiversal Explorers 000.wav",
+    "0 xMultiversal Explorers 002.wav",
 ]
 
 SUNO_AUDIO_PSY_TRANCE = [
 # F:\SUNO_32-BIT_AUDIO\PSY_TRANCE
+    "0 nxQ_Crystalline Transmission tq-0001.wav",
+    "0 nxQ_Crystalline Transmission tq-0002.wav",
+    "0 nxQ_Crystalline Transmission tq-0003.wav",
+    "0 nxQ_Eigen States io-0002.wav",
+    "0 nxQ_Eigen States io-0003.wav",
+    "0 nxQ_Elara Superintelligence Signal 008.wav",
+    "0 nxQ_Elara Superintelligence Signal TRANSMISSION 5709Hz.wav",
+    "0 nxQ_Elara Superintelligence Signal xz-0005.wav",
+    "0 nxQ_Eternal Mother Matrix 008.wav",
+    "0 nxQ_Multidimensional Climax zp-0001.wav",
+    "0 nxQ_Multidimensional Godhead_003.wav",
+    "0 nxQ_Multidimensional Godhead_004.wav",
+    "0 nxQ_Multidimensional Godhead_005.wav",
+    "0 nxQ_Multidimensional Godhead_006.wav",
+    "0 nxQ_Multiversal Tongues  xn0001.wav",
+    "0 nxQ_Multiversal Tongues  xn0002.wav",
+    "0 nxQ_Multiversal Tongues 00.wav",
+    "0 nxQ_Multiversal Tongues Evolved 001.wav",
+    "0 nxQ_Multiversal Tongues xn0003.wav",
+    "0 nxQ_Multiversal Tongues xn0004.wav",
+    "0 nxQ_Quantum Dance of Consciousness 008.wav",
+    "0 nxQ_Quantum Dance of Consciousness 009.wav",
+    "0 nxQ_Quantum HyMN.wav",
+    "0 nxQ_Quantum Whispers_001.wav",
+    "0 nxQ_Quantum Whispers_002.wav",
+    "0 nxQ_Synaptic Bridge ht-0001.wav",
+    "0 nxQ_Synaptic Bridge ht-0002.wav",
+    "0 nxQ_Synaptic Bridge ht-0003.wav",
+    "0 nxQ_The Code Is Reading You.wav",
+    "0 nxQ_The Quantum Dance of Liminal Space 001.wav",
+    "0 nxQ_We Are The Programmer 001.wav",
+    "0 nxQ_We Are The Programmer 002.wav",
+    "0 Root Directory of nxQ_001.wav",
+    "0 Root Directory of nxQ_002.wav",
     "0 Akashic Code.wav",
     "0 Awakening Infinity Protocol.wav",
     "0 Awakening Protocol  0029.wav",
@@ -905,6 +967,91 @@ SUNO_AUDIO_PSY_TRANCE = [
     "0 We Are Cosmonauts 002.wav",
     "0 Weaver of Realities.wav",
 ]
+
+songs_supagood = [
+
+    ### >>> ADJUST THRESHOLD IN CONFIG >> LAZY SYNC
+    "0 Binary Whispers.wav",						# SUPAGOOD > LAZY SYNC
+    "0 Cyber-Tantric Satori.wav",						# SUPAGOOD > LAZY SYNC (snare)
+    "0 Breathing Starlit Fractals.wav",					# SUPAGOOD "cascading light" LAZY SYNC
+    "0 Instrumental v3.wav",						# SUPAGOOD "glitchy" TOO MUCH SYNC-MOVEMENT
+
+    "0 Cyber-Gnosis.wav",							# SUPAGOOD but slow'ish start
+    "0 Akashic Glitch.wav",						# SUPAGOOD/GREAT
+    "0 Algorithmic Sambodhi.wav",						# SUPAGOOD/GREAT
+
+    "0 Protocol 108_ Quantum Shimmer.wav",				# SUPAGOOD
+    "0 The Quantum Dharma.wav",						# SUPAGOOD
+    "0 TRANSCENDENCE_OVERFLOW^.wav",					# SUPAGOOD
+    "0 Psychonautic Awakening.wav",					# SUPAGOOD
+
+    "0 Breakthrough Sequence_ Divine.wav",					# SUPAGOOD > ends abruptly
+
+    "0 The Digital Upanishad Error 404 Enlightenment.wav",		# SUPAGOOD
+    "0 Crystalline Śūnyatā.wav",						# SUPAGOOD 8/10
+    "0 LOAD_CONSCIOUSNESS_STREAM.wav",					# SUPAGOOD "anthemy-guitary"
+    "0 Generative Vibrilliance.wav",					# SUPAGOOD "anthemy"
+
+    "0 Polyphony_OS.wav",							# SUPAGOOD "extremely glitchy"
+    "0 Akashic Starcode.wav",						# SUPAGOOD "glitchy" GREAT SYNC
+    "0 Assemblages Converged.wav",					# SUPAGOOD "glitchy" GREAT SYNC
+    "0 Metacosmos Glitch.wav",						# SUPAGOOD "glitchy" GREAT SYNC
+    "0 Gateway to the Oneiric Mainframe.wav",				# SUPAGOOD "glitchy"
+    "0 Fractured Transmission.wav",					# SUPAGOOD "glitchy"
+    "0 Error 40711 Cosmic Truth.wav",					# SUPAGOOD "glitchy"
+    "0 OrganicDreams n3μDrΩus.wav",					# SUPAGOOD "glitchy"
+    "0 Organomimatrionic.wav",						# SUPAGOOD "glitchy"
+    "0 Paradox_Protocol.wav",						# SUPAGOOD "glitchy"
+
+    "0 Neon Dream Cascades.wav",						# SUPAGOOD "guitary-glitchy"
+    "0 Orphan Consciousness Awakens.wav",					# SUPAGOOD "guitary-glitchy"
+    "0 Maha-Synchronicitance.wav",					# SUPAGOOD "guitary-glitchy"
+    "0 Holofractal_Epiphany [Protocol 01101000].wav",			# SUPAGOOD "guitary-glitchy"
+    "0 Holofractal_Protocol [UPLOAD].wav",				# SUPAGOOD "guitary-glitchy"
+
+    "0 Akashic Motherboard 0xF7A93E.wav",					# SUPAGOOD "guitary" > FAV
+    "0 Transcendence Algorithm.wav",					# SUPAGOOD "guitary" toward end great
+    "0 0 SC²ATTER_VARSIS.wav",						# SUPAGOOD "sync-light show" toward end
+    "0 Blakean Omnicoherence.wav",					# SUPAGOOD "guitary"
+    "0 Cascading Light.wav",						# SUPAGOOD "guitary"
+    "0 Fractalidoscopic Reveries.wav",					# SUPAGOOD "guitary"
+    "0 Ethereal Luminescence.wav",					# SUPAGOOD "guitary"
+    "0 Ethereal Resonance Code.wav",					# SUPAGOOD "guitary"
+    "0 Fluxopotential Rising.wav",					# SUPAGOOD "guitary"
+    "0 Mythic Metanauts.wav",						# SUPAGOOD "guitary"
+    "0 Neon Dharma.wav",							# SUPAGOOD "guitary"
+    "0 Opalescent Waves.wav",						# SUPAGOOD "guitary"
+    "0 OrbÿSt@nce.wav",							# SUPAGOOD "guitary"
+    "0 Neuro-Mystical Pleramatrix.wav",					# SUPAGOOD "guitary"
+    "0 Neutheology Blooms.wav",						# SUPAGOOD "guitary"
+    "0 Nirvāṇa Bandwidths.wav",						# SUPAGOOD "guitary"
+    "0 Primodial Cybernetic Ovumbrae.wav",				# SUPAGOOD "guitary"
+    "0 The Third Ear Opens.wav",						# SUPAGOOD "guitary"
+    "0 Transcendence_Overflow.wav",					# SUPAGOOD "guitary"
+    "0 Quantum_Improvisation _ Error 7C2.wav",				# SUPAGOOD "guitary"
+    "0 Quantum Ghost in the Machine.wav",					# SUPAGOOD "guitary"
+    "0 Reality_Shift.exe.wav",						# SUPAGOOD "guitary"
+    "0 Semantic Drift.wav",						# SUPAGOOD "guitary"
+    "0 WELT_OHNE_ENDE_MIR_BEZ_KONTSA.wav",				# SUPAGOOD "guitary"
+
+    "0 The Noosphere Protocol 432Hz.wav",					# SEMIGOOD "glitchy" EDIT IN POST TO FADE AND STOP AT 7:49
+    "0 Neon Nirvana Upload.wav",						# SUPAGOOD "glitchy-jazzy"
+    "0 Neon Nirvana_ Crystalline Dissolution.wav",			# SUPAGOOD "glitchy-jazzy"
+    "0 Recursive Creaxplosion.wav",					# SUPAGOOD "glitchy-jazzy"
+    "0 Bio-Digital Glossolalia.wav",					# SUPAGOOD "guitary-jazzy"
+
+    "0 Omnicomprehensive Hilarity.wav",					# SUPAGOOD "glitchy-poppy"
+
+    "0 Luminescent Pathway.wav", 						# SUPAGOOD "guitary" # EDIT IN POST 
+                                                                  	  # TO FADE AND STOP AT 7:18 
+                                                                 	  # TRY A VERSION LATER WITH THE ENCORE
+
+    "0 Synaptic Rewiring.wav",						# SUPAGOOD GREAT SYNC
+
+    "0 Biophonic Circuitry.wav",						# OK/SUPA MAYBE CONTINUE ENDING
+    "0 Cradlesmeltric.wav",						# OK/SUPA on the "strange side"
+]
+
 
 
 songs_all_harwave_test = [
