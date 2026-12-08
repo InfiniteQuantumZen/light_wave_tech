@@ -75,328 +75,6 @@ import threading
 import queue
 
 #______________________________________________________________________________________________________
-#___MULTIMONITOR_____________________________
-import ctypes
-from ctypes import wintypes
-import struct
-import logging
-import faulthandler
-from collections import deque
-import multiprocessing as mp
-from multiprocessing import shared_memory
-
-TARGET_FPS = 96 # SIDE MONITOR RESOLUTION L/R: 768x1024 @ 96 FPS
-FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v5.txt"
-SYNC_FORMAT = "5d"  # (sim_time, sync0, sync1, sync2, running_flag)
-SYNC_BYTES = struct.calcsize(SYNC_FORMAT)
-
-def configure_win32_prototypes():
-    if sys.platform != "win32":
-        return
-    user32 = ctypes.windll.user32
-    kernel32 = ctypes.windll.kernel32
-
-    user32.SetProcessDPIAware.argtypes = []
-    user32.SetProcessDPIAware.restype = wintypes.BOOL
-
-    user32.GetForegroundWindow.argtypes = []
-    user32.GetForegroundWindow.restype = wintypes.HWND
-
-    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-
-    kernel32.GetCurrentThreadId.argtypes = []
-    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
-
-    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
-    user32.AttachThreadInput.restype = wintypes.BOOL
-
-    user32.BringWindowToTop.argtypes = [wintypes.HWND]
-    user32.BringWindowToTop.restype = wintypes.BOOL
-
-    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
-    user32.SetForegroundWindow.restype = wintypes.BOOL
-
-    user32.SetFocus.argtypes = [wintypes.HWND]
-    user32.SetFocus.restype = wintypes.HWND
-
-    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-    user32.ShowWindow.restype = wintypes.BOOL
-
-    user32.SetActiveWindow.argtypes = [wintypes.HWND]
-    user32.SetActiveWindow.restype = wintypes.HWND
-
-    user32.AllowSetForegroundWindow.argtypes = [wintypes.DWORD]
-    user32.AllowSetForegroundWindow.restype = wintypes.BOOL
-
-    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
-    user32.GetWindowLongW.restype = wintypes.LONG
-
-    user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
-    user32.SetWindowLongW.restype = wintypes.LONG
-
-    user32.IsIconic.argtypes = [wintypes.HWND]
-    user32.IsIconic.restype = wintypes.BOOL
-
-    user32.GetShellWindow.argtypes = []
-    user32.GetShellWindow.restype = wintypes.HWND
-
-    user32.GetDesktopWindow.argtypes = []
-    user32.GetDesktopWindow.restype = wintypes.HWND
-
-def get_monitor_rects():
-    """
-    Returns [(x, y, w, h), ...] for physical monitors with the primary monitor first.
-    """
-    if sys.platform != "win32":
-        return []
-
-    class MONITORINFOEXW(ctypes.Structure):
-        _fields_ = [
-            ("cbSize", wintypes.DWORD),
-            ("rcMonitor", wintypes.RECT),
-            ("rcWork", wintypes.RECT),
-            ("dwFlags", wintypes.DWORD),
-            ("szDevice", wintypes.WCHAR * 32),
-        ]
-
-    MONITORINFOF_PRIMARY = 0x00000001
-    MonitorEnumProc = ctypes.WINFUNCTYPE(
-        wintypes.BOOL,
-        wintypes.HMONITOR,
-        wintypes.HDC,
-        ctypes.POINTER(wintypes.RECT),
-        wintypes.LPARAM,
-    )
-
-    monitors = []
-
-    def _callback(hMonitor, hdcMonitor, lprcMonitor, dwData):
-        info = MONITORINFOEXW()
-        info.cbSize = ctypes.sizeof(MONITORINFOEXW)
-        if ctypes.windll.user32.GetMonitorInfoW(hMonitor, ctypes.byref(info)):
-            r = info.rcMonitor
-            is_primary = bool(info.dwFlags & MONITORINFOF_PRIMARY)
-            monitors.append((is_primary, (r.left, r.top, r.right - r.left, r.bottom - r.top)))
-        return True
-
-    user32 = ctypes.windll.user32
-    user32.EnumDisplayMonitors.argtypes = [
-        wintypes.HDC,
-        ctypes.POINTER(wintypes.RECT),
-        MonitorEnumProc,
-        wintypes.LPARAM,
-    ]
-    user32.EnumDisplayMonitors.restype = wintypes.BOOL
-    user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFOEXW)]
-    user32.GetMonitorInfoW.restype = wintypes.BOOL
-
-    cb = MonitorEnumProc(_callback)
-    if not user32.EnumDisplayMonitors(None, None, cb, 0):
-        return []
-
-    monitors.sort(key=lambda item: not item[0])
-    return [rect for _, rect in monitors]
-
-def init_dpi_and_sdl__OLD_APPROACH():
-    if sys.platform == "win32":
-        configure_win32_prototypes()
-        try:
-            ctypes.windll.user32.SetProcessDPIAware()
-        except AttributeError:
-            pass
-    # Prevent Windows from minimizing fullscreen windows when another monitor opens
-    os.environ["SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"] = "0"
-
-def init_dpi_and_sdl():
-    if sys.platform == "win32":
-        configure_win32_prototypes()
-        # Tell SDL2 to use native Per-Monitor V2 DPI and physical pixels before pygame.init()
-        os.environ["SDL_WINDOWS_DPI_AWARENESS"] = "permonitorv2"
-        os.environ["SDL_WINDOWS_DPI_SCALING"] = "0"
-        try:
-            # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4 (Win10 1703+ / Win11)
-            user32 = ctypes.windll.user32
-            user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
-            user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
-            if not user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
-                raise OSError("SetProcessDpiAwarenessContext failed")
-        except (AttributeError, OSError):
-            try:
-                # Fallback: PROCESS_PER_MONITOR_DPI_AWARE = 2 (Win 8.1+)
-                ctypes.windll.shcore.SetProcessDpiAwareness(2)
-            except (AttributeError, OSError):
-                try:
-                    ctypes.windll.user32.SetProcessDPIAware()
-                except AttributeError:
-                    pass
-    # Prevent Windows from minimizing fullscreen windows when another monitor opens
-    os.environ["SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"] = "0"
-
-def setup_crash_logger(name, filename):
-    os.makedirs("logs", exist_ok=True)
-    logger = logging.getLogger(name)
-    logger.setLevel(logging.INFO)
-    if not logger.handlers:
-        fh = logging.FileHandler(os.path.join("logs", filename), encoding="utf-8")
-        fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
-        logger.addHandler(fh)
-    return logger
-
-def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
-                 mon_x: int = None, mon_y: int = None, ready_event=None,
-                 audio_path: str = None, main_pid: int = None):
-    """
-    Runs on a secondary physical monitor, synced to the main process's beat data.
-    """
-    logger = setup_crash_logger(f"flash_worker_{monitor_idx}", f"flash_worker_{monitor_idx}.log")
-    ctx = prog = vao = shm = image_tex = audio_tex = None
-    fault_file = None
-    exit_reason = "unknown"
-
-    try:
-        os.makedirs("logs", exist_ok=True)
-        fault_file = open(os.path.join("logs", f"flash_worker_{monitor_idx}_fault.log"), "a", encoding="utf-8")
-        faulthandler.enable(file=fault_file, all_threads=True)
-
-        logger.info("Starting flash_worker (display=%s, pid=%s, pos=(%s,%s), size=(%s,%s))",
-                    monitor_idx, os.getpid(), mon_x, mon_y, width, height)
-
-        init_dpi_and_sdl()
-        if mon_x is not None and mon_y is not None:
-            os.environ["SDL_VIDEO_WINDOW_POS"] = f"{mon_x},{mon_y}"
-
-        pygame.init()
-
-        # Borderless OpenGL avoids exclusive FULLSCREEN modeswitch/focus collisions
-        flags = pygame.OPENGL | pygame.DOUBLEBUF | pygame.NOFRAME
-        pygame.display.set_caption(f"Beat Flash - Display {monitor_idx}")
-        if mon_x is not None and mon_y is not None:
-            pygame.display.set_mode((width, height), flags, vsync=0)
-        else:
-            pygame.display.set_mode((width, height), flags, display=monitor_idx, vsync=0)
-
-        pygame.mouse.set_visible(False)
-        if sys.platform == "win32":
-            configure_win32_prototypes()
-            worker_hwnd = pygame.display.get_wm_info()["window"]
-            user32 = ctypes.windll.user32
-            GWL_EXSTYLE = -20
-            WS_EX_TOOLWINDOW = 0x00000080
-            WS_EX_NOACTIVATE = 0x08000000
-            ex_style = user32.GetWindowLongW(worker_hwnd, GWL_EXSTYLE)
-            user32.SetWindowLongW(
-                worker_hwnd,
-                GWL_EXSTYLE,
-                ex_style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-            )
-            if main_pid is not None:
-                user32.AllowSetForegroundWindow(main_pid)
-        pygame.event.pump()
-
-        ctx = moderngl.create_context()
-        fb_w, fb_h = ctx.screen.size
-        ctx.viewport = (0, 0, fb_w, fb_h)
-        prog, vao = shader_manager.load_shadertoy(ctx, FLASH_SHADER_PATH)
-        if "iResolution" in prog:
-            prog["iResolution"].value = (float(fb_w), float(fb_h), 1.0)
-        logger.info("flash_worker framebuffer (display=%s, fb=(%s,%s))", monitor_idx, fb_w, fb_h)
-
-        shm = shared_memory.SharedMemory(name=shm_name)
-
-        clock = pygame.time.Clock()
-        fps_window = deque(maxlen=60)
-        display_fps = last_hud_t = 0.0
-        prev_frame_t = None
-
-        if ready_event is not None:
-            ready_event.set()
-        logger.info("flash_worker ready (display=%s)", monitor_idx)
-
-        if "iChannel0" in prog:
-            #image_tex = shader_manager.Texture(ctx, "RGBAnoise_medium_256x256.png")
-            #image_tex = shader_manager.Texture(ctx, "RGBAnoise_large_512x512.png")
-            image_tex = shader_manager.Texture(ctx, "RGBAnoise_extra_large_1024x1024.png")
-            prog["iChannel0"].value = 0
-
-        if audio_path and "iChannel3" in prog:
-            audio_tex = shader_manager.AudioTexture(ctx, audio_path)
-            prog["iChannel3"].value = 3
-
-        while True:
-            # Pump events so Windows doesn't mark the secondary window as Not Responding
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT or (hasattr(pygame, "WINDOWCLOSE") and event.type == pygame.WINDOWCLOSE):
-                    exit_reason = f"pygame_event_{event.type}"
-                    logger.warning("flash_worker on display %s received event=%s", monitor_idx, event)
-                    return
-
-            unpacked = struct.unpack_from(SYNC_FORMAT, shm.buf, 0)
-            sim_time, sync0, sync1, sync2, is_running = unpacked
-            if is_running < -0.5:
-                exit_reason = f"shm_stop_signal unpacked={unpacked}"
-                logger.info("flash_worker stopping on shm signal (display=%s): %s", monitor_idx, unpacked)
-                break
-            elif is_running < 0.5:
-                logger.warning("Ignored unexpected non-running shm value (display=%s): %s", monitor_idx, unpacked)
-                continue
-
-            ctx.clear(0.0, 0.0, 0.0)
-            if "iTime" in prog: prog["iTime"].value = sim_time
-            if "iFPS" in prog: prog["iFPS"].value = display_fps
-            if "iMusicSync0" in prog: prog["iMusicSync0"].value = sync0
-            if "iMusicSync1" in prog: prog["iMusicSync1"].value = sync1
-            if "iMusicSync2" in prog: prog["iMusicSync2"].value = sync2
-
-            if image_tex is not None:
-                image_tex.update(sim_time)
-                image_tex.use(location=0)
-
-            if audio_tex is not None:
-                audio_tex.update(sim_time)
-                audio_tex.use(location=3)
-
-            vao.render(moderngl.TRIANGLE_STRIP)
-            pygame.display.flip()
-            clock.tick(TARGET_FPS)
- 
-            now = time.perf_counter()
-            if prev_frame_t is not None:
-                dt = now - prev_frame_t
-                if dt > 0.0:
-                    fps_window.append(dt)
-                    if now - last_hud_t >= 0.25:
-                        display_fps = len(fps_window) / sum(fps_window)
-                        last_hud_t = now
-            else:
-                last_hud_t = now
-            prev_frame_t = now
-
-    except BaseException as exc:
-        exit_reason = f"exception:{type(exc).__name__}"
-        logger.exception("Unhandled BaseException in flash_worker (display=%s)", monitor_idx)
-    finally:
-        logger.info("flash_worker entering finally (display=%s, reason=%s)", monitor_idx, exit_reason)
-        if ready_event is not None and not ready_event.is_set():
-            ready_event.set()
-        if vao is not None:
-            vao.release()
-        if prog is not None:
-            prog.release()
-        if image_tex is not None:
-            image_tex.release()
-        if audio_tex is not None:
-            audio_tex.release()
-        if ctx is not None:
-            ctx.release()
-        if shm is not None:
-            shm.close()
-        pygame.quit()
-        if fault_file is not None:
-            faulthandler.disable()
-            fault_file.close()
-
-#______________________________________________________________________________________________________
 #___CONFIG_____________________________
 
 class Config:
@@ -1309,75 +987,6 @@ class FileStreamConsole:
                 self.current_line += char
 
 #______________________________________________________________________________________________________
-#___AUDIO/MUSIC_SETUP__________________
-
-#if not PLAYLIST:
-#    audio_base_folder = config.get("audio_filepaths", {}).get("music_folder")
-#    audio_sync_data_base_folder = config.get("audio_filepaths", {}).get("sync_folder")
-#
-#    # for clarity moved to audio_vars.py since audio are manually tested and used at the moment
-#    # thus... >> audio_path = f"{audio_base_folder}/.wav" became >> from audio_vars import *
-#
-#    from audio_vars import *
-#
-#    audio_base_filename = audio_path.replace("\\", "/")
-#    audio_base_filename = audio_base_filename.split("/")
-#    audio_base_filename = audio_base_filename[len(audio_base_filename)-1]
-#
-#    if ".mp3" in audio_path:
-#        audio_base_filename = audio_base_filename.split(".mp3")
-#    else:
-#        audio_base_filename = audio_base_filename.split(".wav")
-#
-#    audio_base_filename = audio_base_filename[0]
-#    print(f"audio_base_filename = {audio_base_filename}")
-
-#______________________________________________________________________________________________________
-#___DISPLAY____________________________
-
-#os.environ['SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS'] = '0'
-#
-#import ctypes
-## 1. Tell Windows to ignore DPI scaling and give us the true resolution
-#try:
-#    # This works for Windows
-#    ctypes.windll.user32.SetProcessDPIAware()
-#except AttributeError:
-#    pass
-#
-#def force_focus_pygame():
-#    if sys.platform != "win32":
-#        return
-#    hwnd = pygame.display.get_wm_info()["window"]
-#    user32 = ctypes.windll.user32
-#    kernel32 = ctypes.windll.kernel32
-#
-#    fg_hwnd = user32.GetForegroundWindow()
-#    if fg_hwnd == hwnd:
-#        return
-#
-#    fg_thread = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
-#    cur_thread = kernel32.GetCurrentThreadId()
-#
-#    if fg_thread and fg_thread != cur_thread:
-#        user32.AttachThreadInput(cur_thread, fg_thread, True)
-#        try:
-#            user32.BringWindowToTop(hwnd)
-#            user32.SetForegroundWindow(hwnd)
-#            user32.SetFocus(hwnd)
-#        finally:
-#            user32.AttachThreadInput(cur_thread, fg_thread, False)
-#    else:
-#        user32.BringWindowToTop(hwnd)
-#        user32.SetForegroundWindow(hwnd)
-#
-#SCREEN_WIDTH  = 3440
-#SCREEN_HEIGHT = 1440
-#flags = pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN
-#
-#pygame.init()
-
-#______________________________________________________________________________________________________
 #___DISPLAY____________________________
 
 def force_focus_pygame():
@@ -1427,6 +1036,328 @@ def is_pygame_focused():
         )
     pygame.event.pump()
     return pygame.key.get_focused()
+
+#______________________________________________________________________________________________________
+#___MULTIMONITOR_____________________________
+import ctypes
+from ctypes import wintypes
+import struct
+import logging
+import faulthandler
+from collections import deque
+import multiprocessing as mp
+from multiprocessing import shared_memory
+
+TARGET_FPS = 96 # SIDE MONITOR RESOLUTION L/R: 768x1024 @ 96 FPS
+FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v5.txt"
+SYNC_FORMAT = "5d"  # (sim_time, sync0, sync1, sync2, running_flag)
+SYNC_BYTES = struct.calcsize(SYNC_FORMAT)
+
+def configure_win32_prototypes():
+    if sys.platform != "win32":
+        return
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+
+    user32.SetProcessDPIAware.argtypes = []
+    user32.SetProcessDPIAware.restype = wintypes.BOOL
+
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = wintypes.HWND
+
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+    kernel32.GetCurrentThreadId.argtypes = []
+    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
+    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    user32.AttachThreadInput.restype = wintypes.BOOL
+
+    user32.BringWindowToTop.argtypes = [wintypes.HWND]
+    user32.BringWindowToTop.restype = wintypes.BOOL
+
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.SetForegroundWindow.restype = wintypes.BOOL
+
+    user32.SetFocus.argtypes = [wintypes.HWND]
+    user32.SetFocus.restype = wintypes.HWND
+
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.ShowWindow.restype = wintypes.BOOL
+
+    user32.SetActiveWindow.argtypes = [wintypes.HWND]
+    user32.SetActiveWindow.restype = wintypes.HWND
+
+    user32.AllowSetForegroundWindow.argtypes = [wintypes.DWORD]
+    user32.AllowSetForegroundWindow.restype = wintypes.BOOL
+
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongW.restype = wintypes.LONG
+
+    user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
+    user32.SetWindowLongW.restype = wintypes.LONG
+
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.IsIconic.restype = wintypes.BOOL
+
+    user32.GetShellWindow.argtypes = []
+    user32.GetShellWindow.restype = wintypes.HWND
+
+    user32.GetDesktopWindow.argtypes = []
+    user32.GetDesktopWindow.restype = wintypes.HWND
+
+def get_monitor_rects():
+    """
+    Returns [(x, y, w, h), ...] for physical monitors with the primary monitor first.
+    """
+    if sys.platform != "win32":
+        return []
+
+    class MONITORINFOEXW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("rcMonitor", wintypes.RECT),
+            ("rcWork", wintypes.RECT),
+            ("dwFlags", wintypes.DWORD),
+            ("szDevice", wintypes.WCHAR * 32),
+        ]
+
+    MONITORINFOF_PRIMARY = 0x00000001
+    MonitorEnumProc = ctypes.WINFUNCTYPE(
+        wintypes.BOOL,
+        wintypes.HMONITOR,
+        wintypes.HDC,
+        ctypes.POINTER(wintypes.RECT),
+        wintypes.LPARAM,
+    )
+
+    monitors = []
+
+    def _callback(hMonitor, hdcMonitor, lprcMonitor, dwData):
+        info = MONITORINFOEXW()
+        info.cbSize = ctypes.sizeof(MONITORINFOEXW)
+        if ctypes.windll.user32.GetMonitorInfoW(hMonitor, ctypes.byref(info)):
+            r = info.rcMonitor
+            is_primary = bool(info.dwFlags & MONITORINFOF_PRIMARY)
+            monitors.append((is_primary, (r.left, r.top, r.right - r.left, r.bottom - r.top)))
+        return True
+
+    user32 = ctypes.windll.user32
+    user32.EnumDisplayMonitors.argtypes = [
+        wintypes.HDC,
+        ctypes.POINTER(wintypes.RECT),
+        MonitorEnumProc,
+        wintypes.LPARAM,
+    ]
+    user32.EnumDisplayMonitors.restype = wintypes.BOOL
+    user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFOEXW)]
+    user32.GetMonitorInfoW.restype = wintypes.BOOL
+
+    cb = MonitorEnumProc(_callback)
+    if not user32.EnumDisplayMonitors(None, None, cb, 0):
+        return []
+
+    monitors.sort(key=lambda item: not item[0])
+    return [rect for _, rect in monitors]
+
+def init_dpi_and_sdl__OLD_APPROACH():
+    if sys.platform == "win32":
+        configure_win32_prototypes()
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except AttributeError:
+            pass
+    # Prevent Windows from minimizing fullscreen windows when another monitor opens
+    os.environ["SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"] = "0"
+
+def init_dpi_and_sdl():
+    if sys.platform == "win32":
+        configure_win32_prototypes()
+        # Tell SDL2 to use native Per-Monitor V2 DPI and physical pixels before pygame.init()
+        os.environ["SDL_WINDOWS_DPI_AWARENESS"] = "permonitorv2"
+        os.environ["SDL_WINDOWS_DPI_SCALING"] = "0"
+        try:
+            # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4 (Win10 1703+ / Win11)
+            user32 = ctypes.windll.user32
+            user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+            user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
+            if not user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+                raise OSError("SetProcessDpiAwarenessContext failed")
+        except (AttributeError, OSError):
+            try:
+                # Fallback: PROCESS_PER_MONITOR_DPI_AWARE = 2 (Win 8.1+)
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            except (AttributeError, OSError):
+                try:
+                    ctypes.windll.user32.SetProcessDPIAware()
+                except AttributeError:
+                    pass
+    # Prevent Windows from minimizing fullscreen windows when another monitor opens
+    os.environ["SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"] = "0"
+
+def setup_crash_logger(name, filename):
+    os.makedirs("logs", exist_ok=True)
+    logger = logging.getLogger(name)
+    logger.setLevel(logging.INFO)
+    if not logger.handlers:
+        fh = logging.FileHandler(os.path.join("logs", filename), encoding="utf-8")
+        fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+        logger.addHandler(fh)
+    return logger
+
+def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
+                 mon_x: int = None, mon_y: int = None, ready_event=None,
+                 audio_path: str = None, main_pid: int = None):
+    """
+    Runs on a secondary physical monitor, synced to the main process's beat data.
+    """
+    logger = setup_crash_logger(f"flash_worker_{monitor_idx}", f"flash_worker_{monitor_idx}.log")
+    ctx = prog = vao = shm = image_tex = audio_tex = None
+    fault_file = None
+    exit_reason = "unknown"
+
+    try:
+        os.makedirs("logs", exist_ok=True)
+        fault_file = open(os.path.join("logs", f"flash_worker_{monitor_idx}_fault.log"), "a", encoding="utf-8")
+        faulthandler.enable(file=fault_file, all_threads=True)
+
+        logger.info("Starting flash_worker (display=%s, pid=%s, pos=(%s,%s), size=(%s,%s))",
+                    monitor_idx, os.getpid(), mon_x, mon_y, width, height)
+
+        init_dpi_and_sdl()
+        if mon_x is not None and mon_y is not None:
+            os.environ["SDL_VIDEO_WINDOW_POS"] = f"{mon_x},{mon_y}"
+
+        pygame.init()
+
+        # Borderless OpenGL avoids exclusive FULLSCREEN modeswitch/focus collisions
+        flags = pygame.OPENGL | pygame.DOUBLEBUF | pygame.NOFRAME
+        pygame.display.set_caption(f"Beat Flash - Display {monitor_idx}")
+        if mon_x is not None and mon_y is not None:
+            pygame.display.set_mode((width, height), flags, vsync=0)
+        else:
+            pygame.display.set_mode((width, height), flags, display=monitor_idx, vsync=0)
+
+        pygame.mouse.set_visible(False)
+        if sys.platform == "win32":
+            configure_win32_prototypes()
+            worker_hwnd = pygame.display.get_wm_info()["window"]
+            user32 = ctypes.windll.user32
+            GWL_EXSTYLE = -20
+            WS_EX_TOOLWINDOW = 0x00000080
+            WS_EX_NOACTIVATE = 0x08000000
+            ex_style = user32.GetWindowLongW(worker_hwnd, GWL_EXSTYLE)
+            user32.SetWindowLongW(
+                worker_hwnd,
+                GWL_EXSTYLE,
+                ex_style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            )
+            if main_pid is not None:
+                user32.AllowSetForegroundWindow(main_pid)
+        pygame.event.pump()
+
+        ctx = moderngl.create_context()
+        fb_w, fb_h = ctx.screen.size
+        ctx.viewport = (0, 0, fb_w, fb_h)
+        prog, vao = shader_manager.load_shadertoy(ctx, FLASH_SHADER_PATH)
+        if "iResolution" in prog:
+            prog["iResolution"].value = (float(fb_w), float(fb_h), 1.0)
+        logger.info("flash_worker framebuffer (display=%s, fb=(%s,%s))", monitor_idx, fb_w, fb_h)
+
+        shm = shared_memory.SharedMemory(name=shm_name)
+
+        clock = pygame.time.Clock()
+        fps_window = deque(maxlen=60)
+        display_fps = last_hud_t = 0.0
+        prev_frame_t = None
+
+        if ready_event is not None:
+            ready_event.set()
+        logger.info("flash_worker ready (display=%s)", monitor_idx)
+
+        if "iChannel0" in prog:
+            #image_tex = shader_manager.Texture(ctx, "RGBAnoise_medium_256x256.png")
+            #image_tex = shader_manager.Texture(ctx, "RGBAnoise_large_512x512.png")
+            image_tex = shader_manager.Texture(ctx, "RGBAnoise_extra_large_1024x1024.png")
+            prog["iChannel0"].value = 0
+
+        if audio_path and "iChannel3" in prog:
+            audio_tex = shader_manager.AudioTexture(ctx, audio_path)
+            prog["iChannel3"].value = 3
+
+        while True:
+            # Pump events so Windows doesn't mark the secondary window as Not Responding
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT or (hasattr(pygame, "WINDOWCLOSE") and event.type == pygame.WINDOWCLOSE):
+                    exit_reason = f"pygame_event_{event.type}"
+                    logger.warning("flash_worker on display %s received event=%s", monitor_idx, event)
+                    return
+
+            unpacked = struct.unpack_from(SYNC_FORMAT, shm.buf, 0)
+            sim_time, sync0, sync1, sync2, is_running = unpacked
+            if is_running < -0.5:
+                exit_reason = f"shm_stop_signal unpacked={unpacked}"
+                logger.info("flash_worker stopping on shm signal (display=%s): %s", monitor_idx, unpacked)
+                break
+            elif is_running < 0.5:
+                logger.warning("Ignored unexpected non-running shm value (display=%s): %s", monitor_idx, unpacked)
+                continue
+
+            ctx.clear(0.0, 0.0, 0.0)
+            if "iTime" in prog: prog["iTime"].value = sim_time
+            if "iFPS" in prog: prog["iFPS"].value = display_fps
+            if "iMusicSync0" in prog: prog["iMusicSync0"].value = sync0
+            if "iMusicSync1" in prog: prog["iMusicSync1"].value = sync1
+            if "iMusicSync2" in prog: prog["iMusicSync2"].value = sync2
+
+            if image_tex is not None:
+                image_tex.update(sim_time)
+                image_tex.use(location=0)
+
+            if audio_tex is not None:
+                audio_tex.update(sim_time)
+                audio_tex.use(location=3)
+
+            vao.render(moderngl.TRIANGLE_STRIP)
+            pygame.display.flip()
+            clock.tick(TARGET_FPS)
+ 
+            now = time.perf_counter()
+            if prev_frame_t is not None:
+                dt = now - prev_frame_t
+                if dt > 0.0:
+                    fps_window.append(dt)
+                    if now - last_hud_t >= 0.25:
+                        display_fps = len(fps_window) / sum(fps_window)
+                        last_hud_t = now
+            else:
+                last_hud_t = now
+            prev_frame_t = now
+
+    except BaseException as exc:
+        exit_reason = f"exception:{type(exc).__name__}"
+        logger.exception("Unhandled BaseException in flash_worker (display=%s)", monitor_idx)
+    finally:
+        logger.info("flash_worker entering finally (display=%s, reason=%s)", monitor_idx, exit_reason)
+        if ready_event is not None and not ready_event.is_set():
+            ready_event.set()
+        if vao is not None:
+            vao.release()
+        if prog is not None:
+            prog.release()
+        if image_tex is not None:
+            image_tex.release()
+        if audio_tex is not None:
+            audio_tex.release()
+        if ctx is not None:
+            ctx.release()
+        if shm is not None:
+            shm.close()
+        pygame.quit()
+        if fault_file is not None:
+            faulthandler.disable()
+            fault_file.close()
 
 #______________________________________________________________________________________________________
 #___HAPTICS/VIBROTACTILE_HF8-SEAT______
