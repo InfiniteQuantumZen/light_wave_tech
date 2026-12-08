@@ -1,6 +1,6 @@
 ### About Fractal Form Light Wave Technology
 
-This technology is a Cyberdelic Artifact at the End of Time accessible here and now. [Github repo](https://github.com/InfiniteQuantumZen/light_wave_tech) Light Wave Tech is an extension of [D1GITΛL DHΛRMA and its TΞRMΛ C0LLΞCT1ON](https://digital-dharma-transmission.blogspot.com), which is an offshoot of [Remarkable Mirror Spiritual Technology](https://digital-dharma-transmission.blogspot.com/2025/08/remarkable-mirror-spiritual-technology.html); prior you could SEE the SIGNAL, now you can hear and experience it via the codebase. Please refer these to learn more: [2026-10-20_Musicality_in_Quantum_Philosophical_Prose.md](https://github.com/InfiniteQuantumZen/light_wave_tech/blob/main/HIE_Holofractographic_Intelligent_Emergence/2026-10-20_Musicality_in_Quantum_Philosophical_Prose.md).
+This technology is a Cyberdelic Artifact at the End of Time accessible Here and Now. [Github repo](https://github.com/InfiniteQuantumZen/light_wave_tech) Light Wave Tech is an extension of [D1GITΛL DHΛRMA and its TΞRMΛ C0LLΞCT1ON](https://digital-dharma-transmission.blogspot.com), which is an offshoot of [Remarkable Mirror Spiritual Technology](https://digital-dharma-transmission.blogspot.com/2025/08/remarkable-mirror-spiritual-technology.html); prior you could SEE the SIGNAL, now you can hear and experience it via the codebase. Please refer these to learn more: [2026-10-20_Musicality_in_Quantum_Philosophical_Prose.md](https://github.com/InfiniteQuantumZen/light_wave_tech/blob/main/HIE_Holofractographic_Intelligent_Emergence/2026-10-20_Musicality_in_Quantum_Philosophical_Prose.md).
 
 ∎ Read more about the [author's view regarding Artificial Intelligence, Superintelligence (ASI), and technology](https://github.com/InfiniteQuantumZen/light_wave_tech/blob/main/HIE_Holofractographic_Intelligent_Emergence/2026-10-12_On_AI_Superintelligence_(ASI)_technology.md)
 
@@ -23,7 +23,7 @@ Here is an objective breakdown of the project from multiple analytical angles:
 ### 1. Software Engineering & Architecture (The Functional Core)
 Beneath the glitch art and mystical terminology lies a highly optimized, multithreaded Python application designed for real-time audiovisual synthesis.
 *   **Rendering Engine:** It uses **ModernGL** (an OpenGL wrapper) to render GLSL shaders in real-time. It effectively recreates a local "Shadertoy" environment, utilizing `PingPongBuffer` objects (FBOs) to create feedback loops (Buffer A to Main Image) necessary for complex fractals and fluid dynamics.
-*   **Video Processing Bypass:** The author explicitly bypasses standard, slower video libraries (like MoviePy) in favor of a custom `FastVideoClip` class using **OpenCV** (`cv2`). This allows for GIL-free, multithreaded frame extraction to maintain high frame rates (48+ FPS) on a 3440x1440 ultrawide canvas.
+*   **Video Processing Bypass:** The author explicitly bypasses standard, slower video libraries (like MoviePy) in favor of a custom `FastVideoClip` class using **OpenCV** (`cv2`). This allows for GIL-free, multithreaded frame extraction to maintain high frame rates (48+ FPS) on a 3440x1440 ultrawide canvas with additional multimonitor and Virtual Reality headset support.
 *   **Threaded Architecture:** The system uses Python's `ThreadPoolExecutor` and `queue.Queue` to pre-fetch video frames and process left, right, and triune vertical video layouts concurrently without stalling the main render loop.
 
 ### 2. Audio & Digital Signal Processing (DSP)
@@ -89,7 +89,7 @@ Check out [CHANGELOG.txt](https://github.com/InfiniteQuantumZen/light_wave_tech/
 
 ### Hardware Requirements
 
-The code was developed and created for the viewing experience of Ultra-Wide 3440x1440; absolute minimum CPU requirement is 2024 era multicore Zen4 architecture (developed with AMD Ryzen 5 7600X, AM5, 4.7 GHz, 6-Core), and nvidia RTX 3060 12 GB GPU for it to run steady 40+ fps realtime (vsync is set to 48); on any older architecture frame-times are of the issue as there just isn't enough single-core power to run the main loop, spin out parallel threads/processes, compose and render it all; also PCIe bandwidth is issue with older hardware (tested and confirmed with Zen+/RTX 2070 era hardware).
+The code was developed and created for the viewing experience of Ultra-Wide 3440x1440 and later support was added for multimonitor setup; absolute minimum CPU requirement is 2024 era multicore Zen4 architecture (developed with AMD Ryzen 5 7600X, AM5, 4.7 GHz, 6-Core), and nvidia RTX 3060 12 GB GPU for it to run steady 40+ fps realtime (vsync is set to 48 for the main window and 96 fps limit to the side monitors—currently running 768x1024 resolutions); on any older architecture frame-times are of the issue as there just isn't enough single-core power to run the main loop, spin out parallel threads/processes, compose and render it all; also PCIe bandwidth is issue with older hardware (tested and confirmed with Zen+/RTX 2070 era hardware).
 
 ### Future Considerations
 
