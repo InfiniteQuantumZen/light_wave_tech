@@ -81,32 +81,12 @@ from ctypes import wintypes
 import struct
 import logging
 import faulthandler
+from collections import deque
 import multiprocessing as mp
 from multiprocessing import shared_memory
 
-TARGET_FPS = 48
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v1.txt"
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v2.txt"
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v3.txt"
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v4.txt"
+TARGET_FPS = 96 # SIDE MONITOR RESOLUTION L/R: 768x1024 @ 96 FPS
 FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v5.txt"
-
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_eq_3.txt"
-# ^^^ THIS WAS GOOD WHEN ADDING FLASH AND MOVING HIGHER AND MAKING IT WIDER AND MAYBE WAVE TO THE CENTER
-
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_lines_boxes.txt"
-# ^^^ THIS WAS GOOD WHEN ADDING FLASH
-
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_waves.txt"
-# ^^^ THIS WAS GOOD WHEN ADDING FLASH
-
-
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_eq_1.txt"
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_eq_2.txt"
-#FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/audio_responsive_rainbow.txt"
-# ^^^ NOT_SO_GOOD "AS IS" BUT COULD BE USED FOR VISUALS ON TOP 
-
-
 SYNC_FORMAT = "5d"  # (sim_time, sync0, sync1, sync2, running_flag)
 SYNC_BYTES = struct.calcsize(SYNC_FORMAT)
 
@@ -323,7 +303,11 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
         logger.info("flash_worker framebuffer (display=%s, fb=(%s,%s))", monitor_idx, fb_w, fb_h)
 
         shm = shared_memory.SharedMemory(name=shm_name)
+
         clock = pygame.time.Clock()
+        fps_window = deque(maxlen=60)
+        display_fps = last_hud_t = 0.0
+        prev_frame_t = None
 
         if ready_event is not None:
             ready_event.set()
@@ -359,6 +343,7 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
 
             ctx.clear(0.0, 0.0, 0.0)
             if "iTime" in prog: prog["iTime"].value = sim_time
+            if "iFPS" in prog: prog["iFPS"].value = display_fps
             if "iMusicSync0" in prog: prog["iMusicSync0"].value = sync0
             if "iMusicSync1" in prog: prog["iMusicSync1"].value = sync1
             if "iMusicSync2" in prog: prog["iMusicSync2"].value = sync2
@@ -374,6 +359,18 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
             vao.render(moderngl.TRIANGLE_STRIP)
             pygame.display.flip()
             clock.tick(TARGET_FPS)
+ 
+            now = time.perf_counter()
+            if prev_frame_t is not None:
+                dt = now - prev_frame_t
+                if dt > 0.0:
+                    fps_window.append(dt)
+                    if now - last_hud_t >= 0.25:
+                        display_fps = len(fps_window) / sum(fps_window)
+                        last_hud_t = now
+            else:
+                last_hud_t = now
+            prev_frame_t = now
 
     except BaseException as exc:
         exit_reason = f"exception:{type(exc).__name__}"
@@ -2513,6 +2510,13 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
             console_surface_mask = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), flags=pygame.SRCALPHA)
             console_surface_mask.blit(mask_image_3_shader_ui, (0, 0))
 
+            # Two small surfaces sized to just the text regions (~3.7 MB total vs 19.8 MB)
+            BOX_STDOUT_RECT = (1380, 40, 900, 200)   # x, y, w, h
+            BOX_STREAM_RECT = (280, 260, 1100, 700)  # x, y, w, h
+            console_box_stdout = pygame.Surface((BOX_STDOUT_RECT[2], BOX_STDOUT_RECT[3]), flags=pygame.SRCALPHA)
+            console_box_stream = pygame.Surface((BOX_STREAM_RECT[2], BOX_STREAM_RECT[3]), flags=pygame.SRCALPHA)
+            intro_cleared_once = False
+
         #______________________________________________________________________________________________________
         #___Pygame RENDER_TEXTURE______
 
@@ -3693,6 +3697,8 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
 
                     #___APPLY_UI_MASK______
                     combined_surface.blit(mask_image_1, (0, 0))
+####### >>> REMOVE THIS IF MOVING TO CONSOLE TYPE OF THING ^^^^^^
+##      >>> https://aistudio.google.com/prompts/1II32OEk3IicAQ1-VbHlkHXtRH28NDdHH
 
                     if CONSOLE:
                         # 1. Draw the stdout console
@@ -3736,6 +3742,10 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                                     max_chars=max_chars,
                                     color=console_color
                                 )
+
+                            # Full-screen only during the 7-second intro (for title_intro)
+                            if update_console_this_frame:
+                                console_texture_1.write(console_surface_1.get_view('1'))
                         else:
                             # 2. Draw the copy of stdout console
                             if DEBUG:
@@ -3743,38 +3753,38 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                             else:
                                 max_chars = 60
 
+                            # Clear leftover intro pixels from the GPU texture once at t = 7.0s
+                            if not intro_cleared_once:
+                                console_surface_1.fill(BLACK)
+                                console_texture_1.write(console_surface_1.get_view('1'))
+                                intro_cleared_once = True
+
                             if update_console_this_frame:
+                                # 1. Render only the small stdout box and upload just that 900x200 rect
+                                console_box_stdout.fill(BLACK)
                                 draw_console(
                                     console_obj=console_stdout,
-                                    target_surface=console_surface_1, 
-                                    font=console_font_2, 
-                                    start_x=1380,
-                                    start_y=40,
-                                    max_height=200,
-                                    max_chars=max_chars
+                                    target_surface=console_box_stdout,
+                                    font=console_font_2,
+                                    start_x=0, start_y=0,
+                                    max_height=BOX_STDOUT_RECT[3],
+                                    max_chars=max_chars,
                                 )
+                                console_texture_1.write(console_box_stdout.get_view('1'), viewport=BOX_STDOUT_RECT)
 
-                            # variables for the console_filestream
-                            start_x = 280
-                            start_y = 260
-                            max_height = 700
-                            max_chars = 77
-                            console_color = WHITE
-                            console_filestream_font = console_font_3
-
-                            console_filestream.update(chars_per_tick=5)
-                            
-                            if update_console_this_frame:
+                                # 2. Render only the small filestream box and upload just that 1100x700 rect
+                                console_filestream.update(chars_per_tick=5)
+                                console_box_stream.fill(BLACK)
                                 draw_console(
                                     console_obj=console_filestream,
-                                    target_surface=console_surface_1, 
-                                    font=console_filestream_font, 
-                                    start_x=start_x,
-                                    start_y=start_y,
-                                    max_height=max_height,
-                                    max_chars=max_chars,
-                                    color=console_color
+                                    target_surface=console_box_stream,
+                                    font=console_font_3,
+                                    start_x=0, start_y=0,
+                                    max_height=BOX_STREAM_RECT[3],
+                                    max_chars=77,
+                                    color=WHITE,
                                 )
+                                console_texture_1.write(console_box_stream.get_view('1'), viewport=BOX_STREAM_RECT)
 
                     #___APPLY_UI_AUDIO_BAR_VIZ___
                     current_amplitudes = [current_amplitude_bass, current_amplitude_snare, current_amplitude_hihat]
@@ -4192,16 +4202,13 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
 
                     console_textures = []
                     if CONSOLE:
-                        if update_console_this_frame:
-                            console_texture_1.write(console_surface_1.get_view('1'))
-
                         if audio_time_elapsed >= ((audio_len*1000)-7000):
                             if not console_mask_outro_uploaded:
                                 #___ANUTTARA_VIMUTTI_LOGO___
                                 console_surface_mask.fill(BLACK)
                                 console_surface_mask.blit(mask_image_2, (0, 0))
                                 console_texture_mask.write(console_surface_mask.get_view('1'))
-                                console_mask_uploaded = True
+                                console_mask_outro_uploaded = True
                         elif not console_mask_uploaded:
                             console_texture_mask.write(console_surface_mask.get_view('1'))
                             console_mask_uploaded = True
@@ -4719,8 +4726,8 @@ if __name__ == '__main__':
 
     EVERYTHING         = False
     CORE_EDITION       = False
-    SUMMER_EDITION     = True
-    PSY_TRANCE_EDITION = False
+    SUMMER_EDITION     = False
+    PSY_TRANCE_EDITION = True
     HARDWAVE_EDITION   = False
     CUSTOM_EDITION     = False
 
@@ -4843,6 +4850,3 @@ if __name__ == '__main__':
     xbox_rumble_2.stop()
     pygame.quit()
     sys.exit()
-    
-    
-
