@@ -84,7 +84,7 @@ import faulthandler
 import multiprocessing as mp
 from multiprocessing import shared_memory
 
-TARGET_FPS = 60
+TARGET_FPS = 48
 #FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v1.txt"
 #FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v2.txt"
 #FLASH_SHADER_PATH = "DATA/shaders/music_video/v2/audio_responsive/beat_flash_v3.txt"
@@ -218,13 +218,38 @@ def get_monitor_rects():
     monitors.sort(key=lambda item: not item[0])
     return [rect for _, rect in monitors]
 
-def init_dpi_and_sdl():
+def init_dpi_and_sdl__OLD_APPROACH():
     if sys.platform == "win32":
         configure_win32_prototypes()
         try:
             ctypes.windll.user32.SetProcessDPIAware()
         except AttributeError:
             pass
+    # Prevent Windows from minimizing fullscreen windows when another monitor opens
+    os.environ["SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"] = "0"
+
+def init_dpi_and_sdl():
+    if sys.platform == "win32":
+        configure_win32_prototypes()
+        # Tell SDL2 to use native Per-Monitor V2 DPI and physical pixels before pygame.init()
+        os.environ["SDL_WINDOWS_DPI_AWARENESS"] = "permonitorv2"
+        os.environ["SDL_WINDOWS_DPI_SCALING"] = "0"
+        try:
+            # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4 (Win10 1703+ / Win11)
+            user32 = ctypes.windll.user32
+            user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+            user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
+            if not user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+                raise OSError("SetProcessDpiAwarenessContext failed")
+        except (AttributeError, OSError):
+            try:
+                # Fallback: PROCESS_PER_MONITOR_DPI_AWARE = 2 (Win 8.1+)
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            except (AttributeError, OSError):
+                try:
+                    ctypes.windll.user32.SetProcessDPIAware()
+                except AttributeError:
+                    pass
     # Prevent Windows from minimizing fullscreen windows when another monitor opens
     os.environ["SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"] = "0"
 
@@ -290,9 +315,12 @@ def flash_worker(shm_name: str, monitor_idx: int, width: int, height: int,
         pygame.event.pump()
 
         ctx = moderngl.create_context()
+        fb_w, fb_h = ctx.screen.size
+        ctx.viewport = (0, 0, fb_w, fb_h)
         prog, vao = shader_manager.load_shadertoy(ctx, FLASH_SHADER_PATH)
         if "iResolution" in prog:
-            prog["iResolution"].value = (float(width), float(height), 1.0)
+            prog["iResolution"].value = (float(fb_w), float(fb_h), 1.0)
+        logger.info("flash_worker framebuffer (display=%s, fb=(%s,%s))", monitor_idx, fb_w, fb_h)
 
         shm = shared_memory.SharedMemory(name=shm_name)
         clock = pygame.time.Clock()
@@ -2277,20 +2305,20 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
             pygame.display.init()
         desktop_sizes = pygame.display.get_desktop_sizes()
         monitor_rects = get_monitor_rects()
-        print(f"Detected monitors: {desktop_sizes}")
-        multimonitor_support = len(desktop_sizes) > 1
+        print(f"Detected monitors (SDL): {desktop_sizes}")
+        print(f"Detected monitors (Win32): {monitor_rects}")
+        multimonitor_support = (len(monitor_rects) > 1) or (len(desktop_sizes) > 1)
 
-        if desktop_sizes:
-            SCREEN_WIDTH, SCREEN_HEIGHT = desktop_sizes[0]
-        else:
-            SCREEN_WIDTH, SCREEN_HEIGHT = 3440, 1440
-
-        if len(monitor_rects) == len(desktop_sizes) and len(monitor_rects) > 0:
-            mon0_x, mon0_y = monitor_rects[0][0], monitor_rects[0][1]
+        if monitor_rects:
+            mon0_x, mon0_y, SCREEN_WIDTH, SCREEN_HEIGHT = monitor_rects[0]
             os.environ["SDL_VIDEO_WINDOW_POS"] = f"{mon0_x},{mon0_y}"
             flags = pygame.OPENGL | pygame.DOUBLEBUF | pygame.NOFRAME
-        else:
+        elif desktop_sizes:
+            SCREEN_WIDTH, SCREEN_HEIGHT = desktop_sizes[0]
             flags = pygame.OPENGL | pygame.DOUBLEBUF | (pygame.NOFRAME if multimonitor_support else pygame.FULLSCREEN)
+        else:
+            SCREEN_WIDTH, SCREEN_HEIGHT = 3440, 1440
+            flags = pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN
 
         # 2026-11-30: Needed to force focus on pygame window for the song rating to work correctly.
         term_hwnd = None
@@ -2324,20 +2352,30 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
             struct.pack_into(SYNC_FORMAT, shm.buf, 0, 0.0, 0.0, 0.0, 0.0, 1.0)
 
             ready_events = []
-            for mon_idx in range(1, len(desktop_sizes)):
-                w, h = desktop_sizes[mon_idx]
-                mon_x, mon_y = (None, None)
-                if len(monitor_rects) == len(desktop_sizes):
-                    mon_x, mon_y = monitor_rects[mon_idx][0], monitor_rects[mon_idx][1]
-                ev = mp.Event()
-                p = mp.Process(
-                    target=flash_worker,
-                    args=(shm.name, mon_idx, w, h, mon_x, mon_y, ev, audio_path, os.getpid()),
-                    daemon=True,
-                )
-                p.start()
-                workers.append((mon_idx, p))
-                ready_events.append(ev)
+            if monitor_rects:
+                for mon_idx in range(1, len(monitor_rects)):
+                    mon_x, mon_y, w, h = monitor_rects[mon_idx]
+                    ev = mp.Event()
+                    p = mp.Process(
+                        target=flash_worker,
+                        args=(shm.name, mon_idx, w, h, mon_x, mon_y, ev, audio_path, os.getpid()),
+                        daemon=True,
+                    )
+                    p.start()
+                    workers.append((mon_idx, p))
+                    ready_events.append(ev)
+            else:
+                for mon_idx in range(1, len(desktop_sizes)):
+                    w, h = desktop_sizes[mon_idx]
+                    ev = mp.Event()
+                    p = mp.Process(
+                        target=flash_worker,
+                        args=(shm.name, mon_idx, w, h, None, None, ev, audio_path, os.getpid()),
+                        daemon=True,
+                    )
+                    p.start()
+                    workers.append((mon_idx, p))
+                    ready_events.append(ev)
 
             # Poll while pumping events so Windows doesn't mark the main window unresponsive
             deadline = time.monotonic() + 20.0
@@ -4681,8 +4719,8 @@ if __name__ == '__main__':
 
     EVERYTHING         = False
     CORE_EDITION       = False
-    SUMMER_EDITION     = False
-    PSY_TRANCE_EDITION = True
+    SUMMER_EDITION     = True
+    PSY_TRANCE_EDITION = False
     HARDWAVE_EDITION   = False
     CUSTOM_EDITION     = False
 
