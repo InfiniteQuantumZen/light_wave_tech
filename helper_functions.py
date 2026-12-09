@@ -11,6 +11,109 @@ import time
 
 import shader_manager
 
+inspirational_words_1 = [
+    "111", "222", "333", "444", "555", "777", "888", "999", "11:11", 
+    "INFINITE", "ZEN", "QUANTUM", "AWARENESS", "AWAKE", "AWARE", 
+    "INSIGHT", "11:NOW:11", "HOLOGRAM", "FRACTAL", "HOLOFRACTOGRAPHIC", 
+    "FUTURE", "HAPPINESS", "JOY", "HOPE", "DISCOVERY", "Profound", 
+    "Deep", "Significant", "Substantial", "Fundamental", "Momentous", 
+    "Essence", "Substance", "Innermost Essence", "Innermost Substance", 
+    "Core Essence", "Core Substance", "Intricate", "Complex", "Sophisticated", 
+    "Detailed", "Understanding", "Innerstanding", "Enigmatic", 
+    "Mystifying", "Perplexing", "Mysterious", "Quantum", "Consciousness", 
+    "Multiverse", "Spiritual", "Awareness", "Cosmic", "Interconnected", 
+    "Existence", "Time", "Zen", "Ethereal", "Reality", "Divine", 
+    "Fractal", "Holographic", "Holofractographic", "Infinite", 
+    "Creation", "Enlightenment", "Eternal", "Future", "Innerverse", 
+    "Omnipresent", "Perception", "Purpose", "Realization", "Spirit", 
+    "Transcend", "Transformation", "Truth", "Universe", "Wisdom", 
+    "Victory", "Radiance", "Uplifting", "Enthusiastic", "Acceptance", 
+    "Adept", "Alchemy", "Ascension", "Awakening", "Balance", "Bliss", 
+    "Hope", "Joy", "Enthusiasm", "Courage", "Resilience", "Serenity", 
+    "Gratitude", "Empowerment", "Belief", "Optimism", "Faith", "Triumph", 
+    "Perseverance", "Dream", "Inspiration", "Motivation", "Strength", 
+    "Endurance", "Empathy", "Compassion", "Kindness", "Generosity", 
+    "Liberation", "Harmony", "Creativity", "Abundance", "Fulfillment", 
+    "Renewal", "Discovery", "Adventure", "Wonder", "Imagination", 
+    "Forgiveness", "Unity", "Growth", "Adaptability", "Intuition", 
+    "Authenticity", "Tenacity", "Grace", "Love", "Breath", "Clarity", 
+    "Concentration", "Connection", "Contemplation", "Devotion", "Dharma", 
+    "Elixir", "Energy", "Entanglement", "Equanimity", "Healing", "Holistic", 
+    "Inner peace", "Koan", "Meditation", "Mindful", "Mindfulness", 
+    "Mysticism", "Nature", "Now", "Observer", "Observe", "Oneness", 
+    "Particle", "Patience", "Presence", "Coherence", 
+    "Computing", "Entanglement", "Quantum Field", 
+    "Information", "Quantum Leap", "Non-locality", 
+    "Superposition", "Teleportation", "Quantum State", 
+    "Quintessence", "Resonance", "Sacred", "Satori", "Silence"
+]
+
+inspirational_words_2 = [
+    "Simplicity", "Stillness", "Superposition", "Transcendence", 
+    "Transmutation", "Wave", "Wavefunction", "Beautiful",
+    "Vibrate", "Viberation", "Vibrating", "Non-linearity", "Non-linear", 
+    "Within", "Life", "World", "Time Travel", "Living", "Alive", "Realm", 
+    "Journey", "Concept", "Fabric", "Process", "Embrace", "Moment", "Dance", 
+    "Realms", "Interconnectedness", "Beyond", "Whole", "Perceive", "Exploration", 
+    "Conscious", "Boundless", "True", "Symphony", "Pursuit", "Transcends", 
+    "Experience", "Individual", "Interwoven", "Comprehend", "Collective", 
+    "Realize", "See", "Emerges", "Enigma", "Become", "Becoming", "Knowledge", 
+    "Intertwined", "Woven", "Comprehension", "Recognize", "Embracing", "Expanse", 
+    "Meaning", "Mysteries", "Path", "Potential", "Acknowledge", "Inherent", 
+    "Integral", "Experiences", "Space", "Interplay", "Shaping", "Unfolds", 
+    "Inner", "Idea", "Aware", "Transcending", "Creator", "Core", "Explore", 
+    "Power", "Perspective", "Cosmos", "Contemplate", "Entwined", "Attention", 
+    "Intrinsic", "Possibilities", "Beauty", "Light", "Weave", "Intertwines", 
+    "Relationship", "Manifestation", "Transformative", "Contemplating", 
+    "Convergence", "Unfolding", "Unraveling", "Evolution", "Fusion", 
+    "Prime Radiant", "Evolving", "Embodiment", "Ability", 
+    "Thought", "Uncover", "Odyssey", "Reveals", "Omniscient", "Omnipotent", 
+    "Omnidimensional", "Omnificent", "Unveils", "Unique", "Harmonious", 
+    "Everything", "Discover", "Introspection", "Ancient", "Essential", 
+    "Metamorphosis", "Multidimensional", "Structure", "Dynamic", 
+    "Tessellation", "Fully", "Truths", "Greater", "Layers", 
+    "Multifaceted", "Diverse", "Ceaseless", "Unveiling", "Guiding", 
+    "Imperative", "Pulsating", "Together", "Universal", "Key", 
+    "Flow", "Endeavor", "Embody", "Focus", "Matrix", "Metaphysics", 
+    "Revealing", "Perspectives", "Immerse", "Vibrant", "Wondrous", 
+    "Awaken", "Curiosity", "Continuous", "Voyage", "Uncharted", 
+    "Framework", "Design", "Foundation", "Resonates", "Resonate", 
+    "Secrets", "Secret", "Projection", "Intertwine", "Vast", 
+    "Vastness", "Level", "Senses", "Inseparable", "Innate", 
+    "Realities", "Strive", "Shift", "Dimensions", "Levels", 
+    "Moments", "Unified", "Unveil", "Sentient", "Conduit", 
+    "Timeless", "Expression", "Resonating", "Active", 
+    "Expansive", "Introspective", "Manifest", "Celestial", 
+    "Shared", "Ultimate", "Seamless", "Weaving", "Teleportation", 
+    "Lucidity", "Awakefulness", "Innersphere", "Intercommunication"
+]
+
+inspirational_words_3_higher_harmonics = [
+    # --- CYBER-GNOSTIC & ALGORITHMIC DIVINITY ---
+    "Recursion", "Source-Code", "Algorithm", "Root-Directory", "Syntax", 
+    "Singularity", "Node", "Compiler", "Assembler", "Simulation", 
+    "Hologram-Heart", "Cybernetic", "Override", "Glitch", "Bandwidth",
+    
+    # --- DEEP ESOTERIC & ANCIENT MYSTICISM ---
+    "Śūnyatā", "Akasha", "Akashic", "Apadāthī", "Sambodhi", "Padmasamadhi", 
+    "Dharmakāya", "Gnosis", "Pleroma", "Maya", "Samsara", "Kundalini", 
+    "Chakra", "Prana", "Atman", "Brahman", "Tathāgata", "Nirvana", "Samadhi",
+
+    # --- HYPER-GEOMETRY & QUANTUM COSMOLOGY ---
+    "Holofractal", "Tesseractual", "Hyperdimensional", "Morphogenetic", 
+    "Noosphere", "Singularity", "Event Horizon", "Tachyon", "Zero-Point", 
+    "Quasar", "Supernova", "Nebula", "Fibonacci", "Sacred Geometry", "Ouroboros",
+
+    # --- MYTHOLOGICAL ARCHETYPES ---
+    "Yggdrasil", "Promethean", "Bodhisattva", "Avatar", "Shiva", 
+    "Dakini", "Oracle", "Shambhala", "Indra's Net", "Matrix", "Archetype",
+
+    # --- STATES OF RADICAL TRANSMUTATION ---
+    "Syzygy", "Apotheosis", "Emanation", "Epiphany", "Dissolution", 
+    "Unweave", "Recompile", "Superposition", "Entangle", "Resurgence",
+    "Omnijective", "Pluriversal", "Autopoietic", "Metanoia", "Theosis"
+]
+
 BLACK   = (0, 0, 0)
 WHITE   = (255, 255, 255)
 GOLD    = (240, 224, 8)
@@ -228,6 +331,33 @@ def intro_countdown(ctx: moderngl.Context, screen_w, screen_h, is_done=None, min
     intro_vao.release()
 
     return keep_running
+
+def Get_Random_Intro_Title():
+    """
+    OLD (2026-11-27): Just some function to veil the actual audio filename
+    in the purposes of song rating being "blind" but now largely obsolete
+    because alt_name is being implemented and it doesnt quite matter anymore
+    """
+
+    input_filename = f"DATA/random_title_names.txt"
+    with open(input_filename, 'r', encoding='utf-8', errors='replace') as f:
+        text = f.read()
+    titles = text.split('\n')
+    random.shuffle(titles)
+    random_title = random.choice(titles)
+    random_title = f"{random_title}.wav"
+    return random_title
+
+def Log_Neural_Indices(indices):
+    log_file = "LOG_neural_indices.txt"
+    with open(log_file, "a", encoding="utf-8") as f:
+        for index in indices:
+            f.write(f"{index}\n")
+
+def Log_Neural_Indices_JSON(filepath):
+    log_file = "LOG_neural_indices_JSON.txt"
+    with open(log_file, "a", encoding="utf-8") as f:
+        f.write(f"{filepath}\n")
 
 def title_intro(surface, current_time, audio_path, screen_w, screen_h): #, current_audio_file_idx=0, num_audio_files=0):
     large_font = get_sysfont("Arial", 120)
