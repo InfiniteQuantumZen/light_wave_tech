@@ -11,6 +11,19 @@ the whole (everything put out there publicly).
 
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
+∎ 2026-12-09: Added 32-bit_STEREO_EQ__light_wave_tech_v1.1.13.py 
+- Did some code refactoring:
+  - Created audio_manager.py and migrated related code there, including 
+    class SongRatingManager and various audio/song/dsp/eq functions.
+
+  - Created video_manager.py and migrated related code there, including
+    class FastVideoClip and various video processing functions.
+
+  - Created haptics_manager.py and migrated xbox-controller/hf8-seat related 
+    code there, including classes HF8SerialRumble, XboxControllerRumble.
+
+  - Created console_manager.py and migrated console related code there,
+    including classes PygameConsole, FileStreamConsole.
 
 ∎ 2026-12-05:
 - Combined single and multimonitor functionality into one master file, now called: 32-bit_STEREO_EQ__light_wave_tech_v1.1.12.py 
