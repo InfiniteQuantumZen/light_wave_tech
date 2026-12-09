@@ -14,8 +14,8 @@ ________________________________________________________________________________
 
 ∎ 2026-12-09:
 - Did some code refactoring:
-  - Main file now called: 32-bit_STEREO_EQ__light_wave_tech_v1.1.13.py; 
-    some functionality moved to helper_functions.py.
+  - Main file now called: 32-bit_STEREO_EQ__light_wave_tech_v1.1.13.py; almost 5000 lines became 3300 when some functionality 
+    was moved to helper_functions.py and dedicated files were created for the following:
 
   - Created audio_manager.py and migrated related code there, including 
     class SongRatingManager and various audio/song/dsp/eq functions.
