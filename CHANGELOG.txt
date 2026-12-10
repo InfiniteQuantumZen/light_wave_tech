@@ -12,6 +12,11 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+∎ 2026-12-10:
+- Added another VR R&D experimentation /Virtual_Reality/002_CROP__vr_desktop_phase2_depth_anything_v2.py 
+  now having cropped center section that is sent to depth anything model, 
+  also HMD-driven parallax boost (kind of faux 6-DOF).
+
 ∎ 2026-12-09:
 - Did some code refactoring:
   - Main file now called: 32-bit_STEREO_EQ__light_wave_tech_v1.1.13.py; almost 5000 lines became 3300 when
