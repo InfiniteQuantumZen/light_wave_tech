@@ -1,8 +1,8 @@
 # xbox_vr_controls.py
+
 import ctypes
 import ctypes.wintypes
 import time
-
 
 class _XINPUT_GAMEPAD(ctypes.Structure):
     _fields_ = [
