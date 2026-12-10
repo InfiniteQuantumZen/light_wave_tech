@@ -16,6 +16,7 @@ ________________________________________________________________________________
 - Added another VR R&D experimentation /Virtual_Reality/002_CROP__vr_desktop_phase2_depth_anything_v2.py 
   now having cropped center section that is sent to depth anything model, 
   also HMD-driven parallax boost (kind of faux 6-DOF).
+- Added /Virtual_Reality/xbox_vr_controls.py for future needs.
 
 ∎ 2026-12-09:
 - Did some code refactoring:
