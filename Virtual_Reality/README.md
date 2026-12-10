@@ -1,5 +1,5 @@
 This is a place for Virtual Reality R&D which eventually might involve porting Light Wave Tech into it. 
-Interest began years ago with experimenting with virtual desktop application and using its split screen 
+Interest began years ago by experimenting with virtual desktop application and using its split screen 
 option as a cheap stereoscopic effect on various python experimentations. After several years of hiatus, 
 this idea evolved as the understanding of moderngl and shaders grew: as a result 2.5D_vr_main.py was born
 among couple of other variations. After yet few months hiatus, another form of experimentation took place
