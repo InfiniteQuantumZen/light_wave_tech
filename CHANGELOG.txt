@@ -12,6 +12,10 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+________________________________________
+∎∎∎ 2026-12-02: Light Wave Tech v0.1.5:
+The following major changes and additions were made. This is v0.1.5 and the author is pleased with it.
+
 ∎ 2026-12-12:
 - Added /Virtual_Reality/X2_CONTROLLER_002_CROP__vr_desktop_phase2_depth_anything_v2.py
   which now uses xbox controller via xbox_vr_controls.py for basic operations;
