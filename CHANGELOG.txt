@@ -12,6 +12,12 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+∎ 2026-12-12:
+- Added /Virtual_Reality/X2_CONTROLLER_002_CROP__vr_desktop_phase2_depth_anything_v2.py
+  which now uses xbox controller via xbox_vr_controls.py for basic operations;
+  it also comes with newly added "holomovement" or ALIVENESS MOTION 
+  (smooth ease-in/out + synced faux parallax).
+
 ∎ 2026-12-10:
 - Added another VR R&D experimentation /Virtual_Reality/002_CROP__vr_desktop_phase2_depth_anything_v2.py 
   now having cropped center section that is sent to depth anything model, 
