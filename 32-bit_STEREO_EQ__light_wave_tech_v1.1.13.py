@@ -168,10 +168,6 @@ THRESHOLD_BASS_POSITIVE = 0.50
 THRESHOLD_SNARE = 0.40
 THRESHOLD_HIHAT = 0.40
 
-THRESHOLD_BASS_RUMBLE = 0.397
-THRESHOLD_SNARE_RUMBLE = 0.397
-THRESHOLD_HIHAT_RUMBLE = 0.397
-
 
 SHIFT_STATIC = 1
 DEBUG = False
@@ -706,10 +702,6 @@ def load_neural_indices_json(filepath, ceiling=None):
 # Part of 2026-10-03 OPTIMIZED APPROACH... called in main loop
 cv2.setNumThreads(0)
 resize_frame_arr_buffer_cache = {}
-def resize_frame_arr(frame_np, position, dimensions, buffer):
-    resized_w, resized_h = dimensions
-    cv2.resize(frame_np, (resized_h, resized_w), dst=buffer, interpolation=cv2.INTER_LINEAR)
-    return buffer, position, dimensions
 
 def video_loader_worker(filenames, video_queue, stop_event):
     for fname in filenames:
@@ -1417,7 +1409,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
         shader_cache = shader_manager.ShaderCache(main_ctx)
         
         if playlist_index >= 0:
-            random_timeline = random.randint(0, 7)
+            random_timeline = random.randint(0, 9)
             if random_timeline == 0:
                 timeline_json_filepath = "DATA/timelines/timeline_cyan_intro_v1.json"
                 console_color_intro = CYAN_LIGHT
@@ -1434,13 +1426,19 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                 timeline_json_filepath = "DATA/timelines/timeline_rainbow_2_intro_v1.json"
                 console_color_intro = MAGENTA_LIGHT
             elif random_timeline == 5:
-                timeline_json_filepath = "DATA/timelines/timeline_magenta_intro_v2.json"
+                timeline_json_filepath = "DATA/timelines/timeline_rainbow_3_intro_v1.json"
                 console_color_intro = MAGENTA_LIGHT
             elif random_timeline == 6:
-                timeline_json_filepath = "DATA/timelines/timeline_rainbow_1_intro_v2.json"
+                timeline_json_filepath = "DATA/timelines/timeline_magenta_intro_v2.json"
                 console_color_intro = MAGENTA_LIGHT
             elif random_timeline == 7:
+                timeline_json_filepath = "DATA/timelines/timeline_rainbow_1_intro_v2.json"
+                console_color_intro = MAGENTA_LIGHT
+            elif random_timeline == 8:
                 timeline_json_filepath = "DATA/timelines/timeline_rainbow_2_intro_v2.json"
+                console_color_intro = MAGENTA_LIGHT
+            elif random_timeline == 9:
+                timeline_json_filepath = "DATA/timelines/timeline_rainbow_3_intro_v2.json"
                 console_color_intro = MAGENTA_LIGHT
         else:
             timeline_json_filepath = "DATA/timelines/v2_timeline_glitch_prod.json"
@@ -2137,7 +2135,7 @@ def play_video_fullscreen(video_filenames_left, video_filenames_right, audio_pat
                             recycled_buffer = resize_frame_arr_buffer_cache[vid_id]
 
                             futures_resize_np_arr.append(
-                                executor.submit(resize_frame_arr, frame_np, position, dimensions, recycled_buffer)
+                                executor.submit(video_manager.resize_frame_arr, frame_np, position, dimensions, recycled_buffer)
                             )
                         
                         except Exception as e:
@@ -3205,10 +3203,10 @@ if __name__ == '__main__':
 
     EVERYTHING         = False
     CORE_EDITION       = False
-    SUMMER_EDITION     = False
+    SUMMER_EDITION     = True
     PSY_TRANCE_EDITION = False
     HARDWAVE_EDITION   = False
-    CUSTOM_EDITION     = True
+    CUSTOM_EDITION     = False
 
     #audio_base_folder = config.get("audio_filepaths", {}).get("music_folder")
     
