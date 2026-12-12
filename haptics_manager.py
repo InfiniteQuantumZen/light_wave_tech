@@ -1,5 +1,11 @@
 # haptics_manager.py
 
+import time
+
+THRESHOLD_BASS_RUMBLE = 0.397
+THRESHOLD_SNARE_RUMBLE = 0.397
+THRESHOLD_HIHAT_RUMBLE = 0.397
+
 #______________________________________________________________________________________________________
 #___HAPTICS/VIBROTACTILE_HF8-SEAT______
 
