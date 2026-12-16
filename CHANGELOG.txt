@@ -12,6 +12,18 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+2026-12-16: Added /Virtual_Reality//2026-12-16__unified_vr_anaglyph_depth_anything_code_plus_notes.txt
+- contains fully functioning code that unifies several VR 3D modes including anaglyph but also depth anything v2
+  and pre-implementation engineering specification for the next version. The following is contained in a single file: 
+  - xbox_vr_controls.py
+  - backends.py
+  - capture.py
+  - depth_worker.py
+  - spatial_rig.py
+  - stereo_modes.py
+  - ai_studio_code.html
+  - OUTPUT_improvement.txt
+
 ________________________________________
 ∎∎∎ 2026-12-02: Light Wave Tech v0.1.5:
 The following major changes and additions were made. This is v0.1.5 and the author is pleased with it.
