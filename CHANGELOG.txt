@@ -21,6 +21,7 @@ ________________________________________________________________________________
   - depth_worker.py
   - spatial_rig.py
   - stereo_modes.py
+  - main.py
   - ai_studio_code.html
   - OUTPUT_improvement.txt
 
