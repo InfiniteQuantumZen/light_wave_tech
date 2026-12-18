@@ -151,6 +151,69 @@ vec3 draw_cursor(vec3 color, vec2 cursor_plane_uv, vec2 cursor_uv, vec2 screen_r
 }
 """
 
+_SCREEN_INTERSECT_GLSL = """
+uniform float u_curve_rad; // 0.0 = flat plane
+
+bool intersect_virtual_screen(
+    vec3 scr_ro,
+    vec3 scr_rd,
+    vec2 half_size,
+    out vec2 out_uv,
+    out vec2 out_uv_slope
+) {
+    if (u_curve_rad < 0.004) {
+        if (scr_rd.z >= -1e-5) return false;
+        float t = -scr_ro.z / scr_rd.z;
+        if (t <= 0.0) return false;
+        vec3 hit = scr_ro + scr_rd * t;
+        if (abs(hit.x) > half_size.x || abs(hit.y) > half_size.y) return false;
+        out_uv = vec2(
+            (hit.x / half_size.x) * 0.5 + 0.5,
+            0.5 - (hit.y / half_size.y) * 0.5
+        );
+        out_uv_slope = vec2(
+            (scr_rd.x / scr_rd.z) / (2.0 * half_size.x),
+           -(scr_rd.y / scr_rd.z) / (2.0 * half_size.y)
+        );
+        return true;
+    }
+
+    float R = (2.0 * half_size.x) / u_curve_rad;
+    float oz = scr_ro.z - R;
+    float a = scr_rd.x * scr_rd.x + scr_rd.z * scr_rd.z;
+    if (a < 1e-8) return false;
+    float b = scr_ro.x * scr_rd.x + oz * scr_rd.z;
+    float c = scr_ro.x * scr_ro.x + oz * oz - R * R;
+    float disc = b * b - a * c;
+    if (disc < 0.0) return false;
+
+    float s = sqrt(disc);
+    float t = (b <= 0.0) ? ((-b + s) / a) : (-c / (b + s));
+    if (t <= 0.0) return false;
+
+    vec3 hit = scr_ro + scr_rd * t;
+    if (abs(hit.y) > half_size.y) return false;
+
+    float phi = atan(hit.x, R - hit.z);
+    if (abs(phi) > 0.5 * u_curve_rad) return false;
+
+    float cp = cos(phi);
+    float sp = sin(phi);
+    float d_n = -scr_rd.x * sp + scr_rd.z * cp;
+    if (d_n >= -1e-5) return false;
+
+    float d_t = scr_rd.x * cp + scr_rd.z * sp;
+    float d_u = scr_rd.y;
+
+    out_uv = vec2((phi / u_curve_rad) + 0.5, 0.5 - (hit.y / half_size.y) * 0.5);
+    out_uv_slope = vec2(
+        (d_t / d_n) / (2.0 * half_size.x),
+       -(d_u / d_n) / (2.0 * half_size.y)
+    );
+    return true;
+}
+"""
+
 
 # ==========================================
 # 1-PASS JOINT BILATERAL UPSAMPLER (RGB-GUIDED + SCROLL-ALIGNED)
@@ -259,7 +322,7 @@ class DepthVRShader:
             uniform sampler2D tex_screen;
             uniform sampler2D tex_depth;
             out vec4 f_color;
-            """ + _DEPTH_MAP_GLSL + _CURSOR_GLSL + """
+            """ + _DEPTH_MAP_GLSL + _CURSOR_GLSL + _SCREEN_INTERSECT_GLSL + """
 
             void main() {
                 vec2 ndc = (gl_FragCoord.xy / u_resolution) * 2.0 - 1.0;
@@ -274,44 +337,30 @@ class DepthVRShader:
 
                 vec3 color = vec3(0.02, 0.02, 0.025);
 
-                if (scr_rd.z < -1e-5) {
-                    float t = -scr_ro.z / scr_rd.z;
-                    if (t > 0.0) {
-                        vec3 hit = scr_ro + scr_rd * t;
-                        if (abs(hit.x) <= u_screen_half_size.x && abs(hit.y) <= u_screen_half_size.y) {
-                            vec2 uv = vec2(
-                                (hit.x / u_screen_half_size.x) * 0.5 + 0.5,
-                                0.5 - (hit.y / u_screen_half_size.y) * 0.5
-                            );
+                vec2 uv, uv_slope;
+                if (intersect_virtual_screen(scr_ro, scr_rd, u_screen_half_size, uv, uv_slope)) {
+                    vec2 faux_slope = vec2(
+                         u_faux_parallax.x / (2.0 * u_screen_half_size.x),
+                        -u_faux_parallax.y / (2.0 * u_screen_half_size.y)
+                    );
+                    vec2 ray_slope = uv_slope * u_z_scale + faux_slope;
 
-                            vec2 uv_slope = vec2(
-                                (scr_rd.x / scr_rd.z) / (2.0 * u_screen_half_size.x),
-                               -(scr_rd.y / scr_rd.z) / (2.0 * u_screen_half_size.y)
-                            );
-                            vec2 faux_slope = vec2(
-                                 u_faux_parallax.x / (2.0 * u_screen_half_size.x),
-                                -u_faux_parallax.y / (2.0 * u_screen_half_size.y)
-                            );
-                            vec2 ray_slope = uv_slope * u_z_scale + faux_slope;
+                    bool stereo_on = (u_stereo_enabled > 0.5);
+                    bool swap = (u_swap_lr > 0.5);
+                    int eff_eye = stereo_on ? (swap ? (1 - u_eye_index) : u_eye_index) : 0;
+                    float eye_sign = stereo_on ? ((eff_eye == 0) ? -1.0 : 1.0) : 0.0;
 
-                            bool stereo_on = (u_stereo_enabled > 0.5);
-                            bool swap = (u_swap_lr > 0.5);
-                            int eff_eye = stereo_on ? (swap ? (1 - u_eye_index) : u_eye_index) : 0;
-                            float eye_sign = stereo_on ? ((eff_eye == 0) ? -1.0 : 1.0) : 0.0;
+                    vec2 base_uv = clamp(uv + vec2(eye_sign * u_convergence, 0.0), 0.0005, 0.9995);
+                    float relief = stereo_on ? u_depth_strength : 0.0;
 
-                            vec2 base_uv = clamp(uv + vec2(eye_sign * u_convergence, 0.0), 0.0005, 0.9995);
-                            float relief = stereo_on ? u_depth_strength : 0.0;
+                    color = raymarch_depth_color(tex_screen, tex_depth, base_uv, ray_slope, relief);
 
-                            color = raymarch_depth_color(tex_screen, tex_depth, base_uv, ray_slope, relief);
-
-                            if (u_cursor_visible > 0.5) {
-                                float cursor_z = stereo_on
-                                    ? sample_depth_map(tex_depth, clamp(u_cursor_uv, 0.001, 0.999), u_depth_strength)
-                                    : 0.0;
-                                vec2 cursor_plane_uv = base_uv + ray_slope * cursor_z;
-                                color = draw_cursor(color, cursor_plane_uv, u_cursor_uv, u_screen_res);
-                            }
-                        }
+                    if (u_cursor_visible > 0.5) {
+                        float cursor_z = stereo_on
+                            ? sample_depth_map(tex_depth, clamp(u_cursor_uv, 0.001, 0.999), u_depth_strength)
+                            : 0.0;
+                        vec2 cursor_plane_uv = base_uv + ray_slope * cursor_z;
+                        color = draw_cursor(color, cursor_plane_uv, u_cursor_uv, u_screen_res);
                     }
                 }
 
@@ -357,6 +406,7 @@ class DepthVRShader:
         _set_uniform(self.prog, "u_z_scale", float(state["z_scale"]))
         _set_uniform(self.prog, "u_scroll_dy_uv", float(scroll_dy_uv))
         _set_uniform(self.prog, "u_feed_bounds", tuple(float(v) for v in feed_bounds))
+        _set_uniform(self.prog, "u_curve_rad", float(np.radians(getattr(rig, "curve_angle_deg", 0.0))))
 
         self.vao.render(moderngl.TRIANGLE_STRIP)
 
@@ -426,7 +476,7 @@ class DepthAnaglyphShader:
             uniform sampler2D tex_screen;
             uniform sampler2D tex_depth;
             out vec4 f_color;
-            """ + _DEPTH_MAP_GLSL + _DUBOIS_GLSL + _CURSOR_GLSL + """
+            """ + _DEPTH_MAP_GLSL + _DUBOIS_GLSL + _CURSOR_GLSL + _SCREEN_INTERSECT_GLSL + """
 
             vec3 trace_eye(int eye_idx, vec3 eye_pos, vec3 local_rd, bool apply_stereo) {
                 vec3 world_ro = (u_hmd_pose * vec4(eye_pos, 1.0)).xyz;
@@ -436,37 +486,23 @@ class DepthAnaglyphShader:
                 vec3 scr_rd = normalize((u_inv_screen_pose * vec4(world_rd, 0.0)).xyz);
 
                 vec3 color = vec3(0.02, 0.02, 0.025);
-                if (scr_rd.z < -1e-5) {
-                    float t = -scr_ro.z / scr_rd.z;
-                    if (t > 0.0) {
-                        vec3 hit = scr_ro + scr_rd * t;
-                        if (abs(hit.x) <= u_screen_half_size.x && abs(hit.y) <= u_screen_half_size.y) {
-                            vec2 uv = vec2(
-                                (hit.x / u_screen_half_size.x) * 0.5 + 0.5,
-                                0.5 - (hit.y / u_screen_half_size.y) * 0.5
-                            );
+                vec2 uv, uv_slope;
+                if (intersect_virtual_screen(scr_ro, scr_rd, u_screen_half_size, uv, uv_slope)) {
+                    float eye_sign = apply_stereo ? ((eye_idx == 0) ? -1.0 : 1.0) : 0.0;
+                    vec2 conv_uv = clamp(uv + vec2(eye_sign * u_convergence, 0.0), 0.0005, 0.9995);
 
-                            float eye_sign = apply_stereo ? ((eye_idx == 0) ? -1.0 : 1.0) : 0.0;
-                            vec2 conv_uv = clamp(uv + vec2(eye_sign * u_convergence, 0.0), 0.0005, 0.9995);
-                            vec2 uv_slope = vec2(
-                                (scr_rd.x / scr_rd.z) / (2.0 * u_screen_half_size.x),
-                               -(scr_rd.y / scr_rd.z) / (2.0 * u_screen_half_size.y)
-                            );
+                    if (apply_stereo) {
+                        color = raymarch_depth_color(tex_screen, tex_depth, conv_uv, uv_slope, u_depth_strength);
+                    } else {
+                        color = texture(tex_screen, conv_uv).rgb;
+                    }
 
-                            if (apply_stereo) {
-                                color = raymarch_depth_color(tex_screen, tex_depth, conv_uv, uv_slope, u_depth_strength);
-                            } else {
-                                color = texture(tex_screen, conv_uv).rgb;
-                            }
-
-                            if (u_cursor_visible > 0.5) {
-                                float cursor_z = apply_stereo
-                                    ? (0.04 + sample_depth_map(tex_depth, clamp(u_cursor_uv, 0.001, 0.999), u_depth_strength))
-                                    : 0.0;
-                                vec2 cursor_plane_uv = conv_uv + uv_slope * cursor_z;
-                                color = draw_cursor(color, cursor_plane_uv, u_cursor_uv, u_screen_res);
-                            }
-                        }
+                    if (u_cursor_visible > 0.5) {
+                        float cursor_z = apply_stereo
+                            ? (0.04 + sample_depth_map(tex_depth, clamp(u_cursor_uv, 0.001, 0.999), u_depth_strength))
+                            : 0.0;
+                        vec2 cursor_plane_uv = conv_uv + uv_slope * cursor_z;
+                        color = draw_cursor(color, cursor_plane_uv, u_cursor_uv, u_screen_res);
                     }
                 }
                 return color;
@@ -527,5 +563,6 @@ class DepthAnaglyphShader:
         _set_uniform(self.prog, "u_swap_lr", 1.0 if rig.swap_lr else 0.0)
         _set_uniform(self.prog, "u_scroll_dy_uv", float(scroll_dy_uv))
         _set_uniform(self.prog, "u_feed_bounds", tuple(float(v) for v in feed_bounds))
+        _set_uniform(self.prog, "u_curve_rad", float(np.radians(getattr(rig, "curve_angle_deg", 0.0))))
 
         self.vao.render(moderngl.TRIANGLE_STRIP)

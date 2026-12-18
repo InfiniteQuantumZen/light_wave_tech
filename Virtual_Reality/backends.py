@@ -173,11 +173,17 @@ def _format_zc_tag(screen_copier, depth_copier, gpu_cap_active):
     return "ZC:OFF"
 
 
+def _format_pad_tag(rig):
+    if not rig.enable_xbox:
+        return "GAME(F3)"
+    return "ON" if rig.pad.connected else "OFF"
+
+
 # ==========================================
 # BACKEND A: STEAMVR DEPTHAI THEATER
 # ==========================================
 class OpenVRBackend:
-    def __init__(self, monitor_rect, rig, depth_worker=None, enable_gl_interop=True):
+    def __init__(self, monitor_rect, rig, depth_worker=None, enable_gl_interop=True, lock_dashboard=False):
         if not HAS_OPENVR:
             raise RuntimeError("openvr package is not installed.")
 
@@ -185,6 +191,7 @@ class OpenVRBackend:
         self.rig = rig
         self.depth_worker = depth_worker
         self.enable_gl_interop = bool(enable_gl_interop)
+        self.lock_dashboard = bool(lock_dashboard)
         self.rig.backend_kind = "vr"
         self.rig.depth_strength = DEFAULT_DEPTH_STRENGTH_VR
 
@@ -193,6 +200,25 @@ class OpenVRBackend:
         self.vr_overlay = openvr.VROverlay()
         self.last_dash_dismiss_t = 0.0
         self.auto_dismiss_until = time.perf_counter() + 10.0
+
+        # Temporarily suppress SteamVR theater/dashboard app-launch popups during session
+        self._vr_settings = None
+        self._saved_vr_bools = {}
+        try:
+            s = openvr.VRSettings()
+            self._vr_settings = s
+            for key in ("autoShowGameTheater", "startDashboardFromAppLaunch"):
+                try:
+                    prev = bool(s.getBool("dashboard", key))
+                    self._saved_vr_bools[key] = prev
+                    if prev:
+                        s.setBool("dashboard", key, False)
+                except Exception:
+                    pass
+            if hasattr(s, "sync"):
+                s.sync()
+        except Exception:
+            pass
 
         self.vr_width, self.vr_height = self.vr_system.getRecommendedRenderTargetSize()
         print(f"SteamVR Target Per Eye: {self.vr_width}x{self.vr_height}")
@@ -320,6 +346,10 @@ class OpenVRBackend:
                 self._locked_hmd_bytes = self._locked_hmd_mat.T.tobytes()
         print(f"HMD 6-DOF Tracking: {'ON' if self.rig.enable_hmd_tracking else 'LOCKED (Frozen Matrix)'}")
 
+    def toggle_dash_lock(self):
+        self.lock_dashboard = not self.lock_dashboard
+        print(f"SteamVR Dashboard Lock (Auto-Dismiss): {'ON' if self.lock_dashboard else 'OFF'}")
+
     def toggle_clickthrough(self):
         pass
 
@@ -327,7 +357,8 @@ class OpenVRBackend:
         return None
 
     def render_frame(self, capturer, dt, now):
-        if now < self.auto_dismiss_until and (now - self.last_dash_dismiss_t) > 1.5:
+        should_dismiss = self.lock_dashboard or (now < self.auto_dismiss_until)
+        if should_dismiss and (now - self.last_dash_dismiss_t) > 1.5:
             try:
                 if self.vr_overlay.isDashboardVisible():
                     os.startfile("vrmonitor://debugcommands/system_dashboard_toggle")
@@ -494,15 +525,28 @@ class OpenVRBackend:
         mirror_name = MIRROR_MODES[self.rig.mirror_mode_idx]
         swap_str = " [Swap]" if self.rig.swap_lr else ""
         scr_str = "ON" if self.rig.scroll_comp_enabled else "OFF"
+        curve_str = f" | Curve:{self.rig.curve_angle_deg:.0f}°" if self.rig.curve_angle_deg >= 0.5 else ""
+        dash_str = " | [F4] DashLock:ON" if self.lock_dashboard else ""
         return (
             f"VR Theater | [D] 3D: {'ON' if self.rig.stereo_enabled else '2D'} | "
-            f"{mode_name}{swap_str} | {zc_tag} | [V] ScrComp: {scr_str} | "
+            f"{mode_name}{swap_str} | {zc_tag} | [V] ScrComp: {scr_str}{curve_str} | "
             f"Relief: {self.rig.depth_strength:.2f}m | [M] Mirror: {mirror_name} | "
-            f"Cap: {cap_fps:.0f}fps | [H/B] Holo: {'ON' if self.rig.holo_enabled else 'OFF'} | "
-            f"Pad: {'ON' if self.rig.pad.connected else 'OFF'}"
+            f"Cap: {cap_fps:.0f}fps | Pad: {_format_pad_tag(self.rig)}{dash_str}"
         )
 
     def shutdown(self):
+        if self._vr_settings is not None:
+            for key, prev in self._saved_vr_bools.items():
+                try:
+                    self._vr_settings.setBool("dashboard", key, prev)
+                except Exception:
+                    pass
+            try:
+                if hasattr(self._vr_settings, "sync"):
+                    self._vr_settings.sync()
+            except Exception:
+                pass
+
         for copier in (self.screen_copier, self.depth_copier):
             if copier is not None:
                 copier.unregister()
@@ -526,7 +570,7 @@ class OpenVRBackend:
 # BACKEND B: SPATIAL DESKTOP-TO-ANAGLYPH OUTPUT (NO OPENVR)
 # ==========================================
 class DesktopAnaglyphBackend:
-    def __init__(self, monitor_rect, rig, depth_worker=None, enable_gl_interop=True):
+    def __init__(self, monitor_rect, rig, depth_worker=None, enable_gl_interop=True, **_kwargs):
         self.monitor_rect = monitor_rect
         self.rig = rig
         self.depth_worker = depth_worker
@@ -633,6 +677,9 @@ class DesktopAnaglyphBackend:
     def toggle_hmd_lock(self):
         pass
 
+    def toggle_dash_lock(self):
+        pass
+
     def poll_global_hotkeys(self):
         if not self.clickthrough:
             return None
@@ -732,12 +779,13 @@ class DesktopAnaglyphBackend:
         pal = PALETTE_NAMES[self.rig.palette_idx]
         swap_str = " [Swap]" if self.rig.swap_lr else ""
         scr_str = "ON" if self.rig.scroll_comp_enabled else "OFF"
+        curve_str = f" | Curve:{self.rig.curve_angle_deg:.0f}°" if self.rig.curve_angle_deg >= 0.5 else ""
         overlay_str = " | OVERLAY(F2)" if self.clickthrough else ""
         return (
             f"Desktop Anaglyph 3D [{pal}] | [D/M] 3D: {'ON' if self.rig.stereo_enabled else '2D'} | "
-            f"{src_name}{swap_str} | {zc_tag} | [V] ScrComp: {scr_str} | "
+            f"{src_name}{swap_str} | {zc_tag} | [V] ScrComp: {scr_str}{curve_str} | "
             f"Relief: {self.rig.depth_strength:.2f}m | Cap: {cap_fps:.0f}fps | "
-            f"Pad: {'ON' if self.rig.pad.connected else 'OFF'}{overlay_str} | [F11] Full [F2] Overlay"
+            f"Pad: {_format_pad_tag(self.rig)}{overlay_str} | [F11] Full [F2] Overlay"
         )
 
     def shutdown(self):

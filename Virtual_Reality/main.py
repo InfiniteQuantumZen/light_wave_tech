@@ -14,16 +14,19 @@ def _print_controls(backend_kind):
     print("Controls:")
     print("  [D]             Toggle DepthAI 3D vs 2D")
     print("  [V]             Toggle Phase 3 Scroll-Delta Depth Reprojection")
+    print("  [9 / 0]         Decrease / Increase Screen Curve Angle (0..140 deg)")
     if backend_kind == "vr":
         print("  [G]             Toggle Mirror Palette (Red/Cyan <-> Green/Magenta)")
         print("  [M]             Cycle Mirror (2D / Anaglyph 3D / Off)")
         print("  [P]             Toggle HMD Faux Parallax")
         print("  [L]             Lock / Unlock HMD 6-DOF Pose")
+        print("  [F4]            Toggle SteamVR Dashboard Auto-Dismiss Lock")
     else:
         print("  [G]             Toggle Palette (Red/Cyan <-> Green/Magenta)")
         print("  [M]             Toggle Anaglyph 3D vs 2D")
         print("  [F11] / [F]     Toggle Borderless Fullscreen")
         print("  [F2]  / [O]     Toggle Click-Through Overlay (WDA_EXCLUDEFROMCAPTURE)")
+    print("  [F3]            Toggle Xbox Controller Rig Control (Game Passthrough)")
     print("  [[ / ]] / DPad  Adjust DepthAI Relief Strength")
     print("  [, / .] / DPadU Adjust Stereo Convergence (push/pull depth plane)")
     print("  [K] / [PadBACK] Toggle Masonry Per-Card Slicing <-> Full Canvas")
@@ -35,21 +38,30 @@ def _print_controls(backend_kind):
     print("  [R] / [START]   Reset Screen Pose & Convergence")
     print("  [C]             Toggle Cursor | [+/-] / [LB/RB] Width | [ESC] Quit")
 
-
-def create_backend(mode, monitor_rect, rig, depth_worker, enable_gl_interop=True):
+def create_backend(mode, monitor_rect, rig, depth_worker, enable_gl_interop=True, lock_dashboard=False):
     if mode == "vr":
-        return OpenVRBackend(monitor_rect, rig, depth_worker=depth_worker, enable_gl_interop=enable_gl_interop)
+        return OpenVRBackend(
+            monitor_rect, rig, depth_worker=depth_worker,
+            enable_gl_interop=enable_gl_interop, lock_dashboard=lock_dashboard
+        )
     if mode == "anaglyph":
-        return DesktopAnaglyphBackend(monitor_rect, rig, depth_worker=depth_worker, enable_gl_interop=enable_gl_interop)
+        return DesktopAnaglyphBackend(
+            monitor_rect, rig, depth_worker=depth_worker, enable_gl_interop=enable_gl_interop
+        )
 
     if HAS_OPENVR:
         try:
-            return OpenVRBackend(monitor_rect, rig, depth_worker=depth_worker, enable_gl_interop=enable_gl_interop)
+            return OpenVRBackend(
+                monitor_rect, rig, depth_worker=depth_worker,
+                enable_gl_interop=enable_gl_interop, lock_dashboard=lock_dashboard
+            )
         except Exception as e:
             print(f"SteamVR unavailable ({e}); launching Desktop Anaglyph 3D mode.")
     else:
         print("openvr not installed; launching Desktop Anaglyph 3D mode.")
-    return DesktopAnaglyphBackend(monitor_rect, rig, depth_worker=depth_worker, enable_gl_interop=enable_gl_interop)
+    return DesktopAnaglyphBackend(
+        monitor_rect, rig, depth_worker=depth_worker, enable_gl_interop=enable_gl_interop
+    )
 
 
 def main():
@@ -67,6 +79,23 @@ def main():
         type=float,
         default=45.0,
         help="Cap DepthAI FPS to protect SteamVR frame pacing on RTX 3060 (0 = uncapped)",
+    )
+    parser.add_argument(
+        "--curve-deg",
+        type=float,
+        default=110.0,
+        help="Horizontal screen curve wrap angle in degrees (0 = flat, try 40..75 for 21:9)",
+    )
+    parser.add_argument(
+        "--no-xbox", "--no-gamepad",
+        dest="no_xbox",
+        action="store_true",
+        help="Disable Xbox controller polling in this app (clean game passthrough)",
+    )
+    parser.add_argument(
+        "--no-dashboard",
+        action="store_true",
+        help="Continuously dismiss SteamVR dashboard popups during session",
     )
     parser.add_argument("--no-preload-depth", action="store_true", help="Delay loading Depth Anything V2")
     parser.add_argument("--no-gpu-capture", action="store_true", help="Force CPU capture path (debug/compare)")
@@ -101,13 +130,19 @@ def main():
     )
     capturer.ready_event.wait(timeout=2.0)
 
-    rig = VirtualScreenRig()
+    rig = VirtualScreenRig(enable_xbox=not args.no_xbox)
     rig.depth_preset_idx = preset_idx
     rig.depth_slice_mode = args.depth_slice
+    rig.curve_angle_deg = max(0.0, min(140.0, float(args.curve_deg)))
 
     try:
         backend = create_backend(
-            args.backend, monitor_rect, rig, depth_worker, enable_gl_interop=not args.no_gl_interop
+            args.backend,
+            monitor_rect,
+            rig,
+            depth_worker,
+            enable_gl_interop=not args.no_gl_interop,
+            lock_dashboard=args.no_dashboard,
         )
     except Exception as e:
         print(f"Failed to initialize backend '{args.backend}': {e}")
@@ -142,6 +177,8 @@ def main():
                         backend.toggle_clickthrough()
                     elif action == "toggle_hmd_lock":
                         backend.toggle_hmd_lock()
+                    elif action == "toggle_dash_lock":
+                        backend.toggle_dash_lock()
 
             global_action = backend.poll_global_hotkeys()
             if global_action == "quit":

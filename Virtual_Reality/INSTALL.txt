@@ -79,6 +79,9 @@ converter extension:
 conda activate vr3d_v2
 pip install cuda-python "rapidshot[native]"
 
+pip install "rapidshot[gpu_cuda13]"
+python -c "import cupy, torch; x = cupy.arange(4); print('CuPy:', cupy.__version__, 'Torch DLPack OK:', torch.from_dlpack(x).device)"
+
 Verify both load cleanly before running:
 
 python -c "import torch, rapidshot; from cuda.bindings import runtime as cudart; print('rapidshot native:', hasattr(rapidshot, 'GpuConverter'), '| cudart:', cudart.cudaRuntimeGetVersion())"
@@ -184,3 +187,56 @@ Verification Checklist Before Phase 2 (TensorRT FP16 Engines)
 Once those three checks look good on the RTX 3060, we can proceed to Phase 2
 (ONNX export + static-bucket TensorRT FP16 engines), Phase 3 (GPU scroll-delta
 reprojection), and Phase 4 (CUDA↔OpenGL zero-copy + rapidshot.grab_frame()).
+
+
+
+STEAMVR RELATED: 
+
+
+
+1. Where the "Overlay Popup" Code Lives Today
+
+It is inside backends.py, in OpenVRBackend:
+OpenVRBackend.__init__:
+
+Python
+self.vr_overlay = openvr.VROverlay()
+self.last_dash_dismiss_t = 0.0
+self.auto_dismiss_until = time.perf_counter() + 10.0
+OpenVRBackend.render_frame:
+
+Python
+if now < self.auto_dismiss_until and (now - self.last_dash_dismiss_t) > 1.5:
+    try:
+        if self.vr_overlay.isDashboardVisible():
+            os.startfile("vrmonitor://debugcommands/system_dashboard_toggle")
+            self.last_dash_dismiss_t = now
+    except Exception:
+        pass
+
+Notice why it only stopped the startup popup: auto_dismiss_until expires 10 seconds after launch (so it won't fight you if you open the SteamVR menu manually later).
+
+2. Why Steam Forces Theater Mode & How to Turn It Off
+
+In SteamVR 2.1+, Valve removed the old Steam per-game "Use Desktop Game Theater" option and replaced it with a built-in SteamVR Dashboard Theater Screen (valve.steam.desktopgame.*)[1][2]. When Steam launches a flat game while SteamVR is active, SteamVR pops that dashboard screen to the front—which steals compositor focus (CompositorError_DoNotHaveFocus) from OpenVRBackend[1][2].
+You can stop this in two places:
+
+A. Built-in SteamVR Setting (Recommended First Step)
+Open SteamVR Settings (from the small SteamVR status window or inside VR)[1][3].
+At the bottom-left, switch Advanced Settings to Show[4][5].
+
+Go to Dashboard → turn OFF:
+Present Non-VR Applications on Theater Screen Upon Launch[1][5].
+(Under the hood, that sets "autoShowGameTheater": false inside the "dashboard" section of C:\Program Files (x86)\Steam\config\steamvr.vrsettings[2][6].)
+
+(Note: A few SteamVR builds still show the dashboard briefly for certain non-VR Steam launches even with the toggle Off—in that case, launching the game's .exe directly instead of via steam://, or adding an automatic override in backends.py, handles it[7][8][9].)
+
+
+1. Why the Dashboard Still Popped Up In-Game on a Button Press
+
+autoShowGameTheater: 0 stops SteamVR from launching its Theater overlay when a game starts, but SteamVR also listens globally to your Xbox controller while running:
+
+Holding the Xbox Back/View button (or pressing the Xbox Guide button) triggers SteamVR's VR Dashboard on System Button action[1][2].
+In SteamVR Settings (Show Advanced Settings → Dashboard), turning VR Dashboard on System Button to Off stops SteamVR from opening the dashboard on Xbox Back/Guide holds[1]. (In Steam's desktop settings under Controller → Guide Button Chords, disabling Guide button chords also prevents Steam itself from stealing focus over games.)
+
+python main.py --no-xbox --no-dashboard --depth-slice full

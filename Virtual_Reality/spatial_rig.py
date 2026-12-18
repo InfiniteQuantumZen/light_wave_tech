@@ -10,6 +10,8 @@ try:
 except ImportError:
     class XboxController:
         connected = False
+        _buttons = 0
+        _prev_buttons = 0
         rx = ry = lx = ly = lt = rt = 0.0
         def update(self): pass
         def pressed(self, _name): return False
@@ -130,9 +132,10 @@ def _safe_pressed(pad, name):
 # VIRTUAL SCREEN RIG (SHARED BY VR & ANAGLYPH)
 # ==========================================
 class VirtualScreenRig:
-    def __init__(self, backend_kind="vr"):
+    def __init__(self, backend_kind="vr", enable_xbox=True):
         self.backend_kind = backend_kind
         self.pad = XboxController()
+        self.enable_xbox = bool(enable_xbox)
 
         self.enable_hmd_faux_parallax = ENABLE_HMD_FAUX_PARALLAX
         self.enable_hmd_tracking = ENABLE_HMD_TRACKING
@@ -142,6 +145,7 @@ class VirtualScreenRig:
         self.screen_height_offset = 0.0
         self.screen_side_offset = 0.0
         self.screen_pitch = 0.0
+        self.curve_angle_deg = 0.0
 
         self.screen_anchor = np.array([0.0, SCREEN_HEIGHT_OFFSET_M, 0.0], dtype=np.float32)
         self.screen_fwd_xz = np.array([0.0, 0.0, -1.0], dtype=np.float32)
@@ -168,6 +172,20 @@ class VirtualScreenRig:
         self.show_cursor = True
         self.scroll_comp_enabled = True
 
+    def set_xbox_enabled(self, enabled):
+        self.enable_xbox = bool(enabled)
+        if not self.enable_xbox:
+            self.pad.connected = False
+            self.pad._buttons = 0
+            self.pad._prev_buttons = 0
+            self.pad.lx = self.pad.ly = self.pad.rx = self.pad.ry = 0.0
+            self.pad.lt = self.pad.rt = 0.0
+        else:
+            # Prime state twice so held game buttons do not trigger a false press
+            self.pad.update()
+            self.pad.update()
+        print(f"Xbox VR Rig Control: {'ENABLED' if self.enable_xbox else 'DISABLED (Game Passthrough)'}")
+
     def is_depth_ai_active(self):
         return self.stereo_enabled
 
@@ -182,6 +200,7 @@ class VirtualScreenRig:
         self.screen_height_offset = 0.0
         self.screen_side_offset = 0.0
         self.screen_pitch = 0.0
+        self.curve_angle_deg = 0.0
         self.holo_enabled = False
         self.convergence = DEFAULT_CONVERGENCE
         if has_valid_hmd:
@@ -230,14 +249,24 @@ class VirtualScreenRig:
             return "quit"
         elif key == pygame.K_F1:
             self.recenter(hmd_mat, has_valid_hmd)
+        elif key == pygame.K_F3:
+            self.set_xbox_enabled(not self.enable_xbox)
+        elif key == pygame.K_F4:
+            return "toggle_dash_lock"
         elif key == pygame.K_d:
             self.stereo_enabled = not self.stereo_enabled
+        elif key == pygame.K_v:
+            self.scroll_comp_enabled = not self.scroll_comp_enabled
         elif key == pygame.K_h:
             self.holo_enabled = not self.holo_enabled
         elif key == pygame.K_k:
             self.toggle_depth_slice_mode()
         elif key == pygame.K_j:
             self.cycle_depth_preset()
+        elif key == pygame.K_9:
+            self.curve_angle_deg = max(0.0, self.curve_angle_deg - 5.0)
+        elif key == pygame.K_0:
+            self.curve_angle_deg = min(140.0, self.curve_angle_deg + 5.0)
         elif key == pygame.K_g:
             self.palette_idx = (self.palette_idx + 1) % 2
         elif key == pygame.K_s:
@@ -254,8 +283,6 @@ class VirtualScreenRig:
             self._adjust_convergence(-1.0, 1.0)
         elif key == pygame.K_PERIOD:
             self._adjust_convergence(1.0, 1.0)
-        elif key == pygame.K_v:
-            self.scroll_comp_enabled = not self.scroll_comp_enabled
         elif key == pygame.K_m:
             if self.backend_kind == "vr":
                 self.mirror_mode_idx = (self.mirror_mode_idx + 1) % 3
@@ -279,6 +306,9 @@ class VirtualScreenRig:
         return None
 
     def update_xbox(self, dt, hmd_mat, has_valid_hmd):
+        if not self.enable_xbox:
+            return
+
         self.pad.update()
         if not self.pad.connected:
             return
