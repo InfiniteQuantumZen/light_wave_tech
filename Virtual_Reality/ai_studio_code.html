@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Local Media Feed</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background-color: #121212;
+            color: #ffffff;
+            font-family: system-ui, -apple-system, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #controls {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 46px;
+            background: rgba(18, 18, 18, 0.94);
+            border-bottom: 1px solid #2a2a2a;
+            padding: 0 14px;
+            z-index: 1000;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 10px;
+            backdrop-filter: blur(6px);
+        }
+
+        body.ui-hidden #controls {
+            display: none;
+        }
+
+        #showUiPill {
+            position: fixed;
+            top: 8px;
+            right: 8px;
+            z-index: 1001;
+            display: none;
+            background: rgba(24, 24, 24, 0.72);
+            color: #ccc;
+            border: 1px solid #333;
+            padding: 4px 8px;
+            font-size: 11px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        body.ui-hidden #showUiPill {
+            display: block;
+        }
+
+        button {
+            background: #1da1f2;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 13px;
+            white-space: nowrap;
+        }
+
+        button:hover {
+            background: #0c85d0;
+        }
+
+        .speed-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: #ddd;
+            white-space: nowrap;
+        }
+
+        input[type="range"] {
+            width: 140px;
+            cursor: pointer;
+        }
+
+        .spacer {
+            flex: 1;
+        }
+
+        #feed {
+            width: 100%;
+            max-width: 100%;
+            margin-top: 54px;
+            padding: 0 8px 100vh 8px;
+            display: flex;
+            flex-direction: row;
+            gap: 8px;
+            align-items: flex-start;
+        }
+
+        body.ui-hidden #feed {
+            margin-top: 8px;
+        }
+
+        .feed-column {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .media-container {
+            background: #000;
+            border: 1px solid #262626;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+            width: 100%;
+        }
+
+        video, img {
+            width: 100%;
+            height: auto;
+            display: block;
+            background: #111;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="controls">
+        <button id="toggleScrollBtn">Start Auto-Scroll</button>
+        <div class="speed-group">
+            <label for="speedSlider">Speed: <span id="speedValue">0.30</span>x</label>
+            <input type="range" id="speedSlider" min="0.05" max="10" step="0.05" value="0.3">
+        </div>
+        <button id="rescanBtn" style="background-color: #28a745;">Rescan Folders</button>
+        <div class="spacer"></div>
+        <button id="hideUiBtn" style="background-color: #333;">Hide UI [U]</button>
+    </div>
+
+    <button id="showUiPill">Show UI [U]</button>
+
+    <div id="feed"></div>
+
+    <script>
+        function encodeMediaUrl(relPath) {
+            return '/' + relPath.split('/').map(encodeURIComponent).join('/');
+        }
+
+        // ==========================================
+        // 1. END OF FEED OBSERVER (Infinite Scroll Trigger)
+        // ==========================================
+        let isLoadingChunk = false;
+
+        const endOfFeedObserver = new IntersectionObserver((entries, observer) => {
+            for (const entry of entries) {
+                if (entry.isIntersecting && !isLoadingChunk) {
+                    observer.unobserve(entry.target);
+                    loadMediaChunk(50);
+                    break;
+                }
+            }
+        }, {
+            root: null,
+            rootMargin: '1500px',
+            threshold: 0
+        });
+
+        // ==========================================
+        // 2. RAM MANAGEMENT OBSERVER (Unload off-screen media + lock layout height)
+        // ==========================================
+        const blankPixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+        const mediaObserver = new IntersectionObserver((entries) => {
+            for (const entry of entries) {
+                const media = entry.target;
+                const isVideo = media.tagName.toLowerCase() === 'video';
+
+                if (entry.isIntersecting) {
+                    if (media.dataset.loaded !== "true") {
+                        media.src = media.dataset.src;
+                        media.dataset.loaded = "true";
+
+                        if (isVideo) {
+                            media.onloadeddata = () => {
+                                media.style.height = '';
+                            };
+                        } else {
+                            media.onload = () => {
+                                media.style.height = '';
+                            };
+                        }
+                    }
+
+                    if (isVideo) {
+                        media.play().catch(() => {});
+                    }
+                } else if (media.dataset.loaded === "true") {
+                    if (isVideo) {
+                        media.pause();
+                    }
+
+                    const rect = media.getBoundingClientRect();
+                    if (rect.height > 0) {
+                        media.style.height = `${rect.height}px`;
+                    }
+
+                    if (isVideo) {
+                        media.removeAttribute('src');
+                        media.load();
+                    } else {
+                        media.src = blankPixel;
+                    }
+
+                    media.dataset.loaded = "false";
+                    media.onload = null;
+                    media.onloadeddata = null;
+                }
+            }
+        }, { root: null, rootMargin: '150px 0px', threshold: 0.05 });
+
+        // ==========================================
+        // 3. FETCH AND RENDER MEDIA CHUNKS
+        // ==========================================
+        let columns = [];
+        const imageRegex = /\.(jpg|jpeg|png|gif|webp|bmp|avif)$/i;
+
+        async function loadMediaChunk(limit = 50) {
+            if (isLoadingChunk) return;
+            isLoadingChunk = true;
+
+            try {
+                const response = await fetch(`/api/media?limit=${limit}`);
+                const mediaFiles = await response.json();
+                const feed = document.getElementById('feed');
+
+                if (columns.length === 0) {
+                    const colCount = Math.max(1, Math.floor(window.innerWidth / 350));
+                    for (let i = 0; i < colCount; i++) {
+                        const colDiv = document.createElement('div');
+                        colDiv.className = 'feed-column';
+                        feed.appendChild(colDiv);
+                        columns.push(colDiv);
+                    }
+                }
+
+                if (mediaFiles.length === 0 && columns[0].children.length === 0) {
+                    feed.innerHTML = "<h3 style='width:100%;text-align:center;color:#aaa;'>No media files found.</h3>";
+                    return;
+                }
+
+                let globalItemCount = document.querySelectorAll('.media-container').length;
+                let lastContainer = null;
+
+                mediaFiles.forEach((item) => {
+                    const filename = typeof item === 'string' ? item : item.filename;
+                    const isImage = item.type ? (item.type === 'image') : imageRegex.test(filename);
+
+                    const container = document.createElement('div');
+                    container.className = 'media-container';
+
+                    const mediaElement = document.createElement(isImage ? 'img' : 'video');
+                    mediaElement.dataset.src = encodeMediaUrl(filename);
+                    mediaElement.dataset.loaded = "false";
+
+                    if (!isImage) {
+                        mediaElement.loop = true;
+                        mediaElement.muted = true;
+                        mediaElement.controls = true;
+                        mediaElement.playsInline = true;
+                        mediaElement.preload = "none";
+                    } else {
+                        mediaElement.alt = "media";
+                        mediaElement.decoding = "async";
+                    }
+
+                    container.appendChild(mediaElement);
+
+                    const targetColumn = columns[globalItemCount % columns.length];
+                    targetColumn.appendChild(container);
+                    globalItemCount++;
+
+                    mediaObserver.observe(mediaElement);
+                    lastContainer = container;
+                });
+
+                if (lastContainer) {
+                    endOfFeedObserver.observe(lastContainer);
+                }
+            } catch (err) {
+                console.error("Failed to load chunk:", err);
+            } finally {
+                isLoadingChunk = false;
+            }
+        }
+
+        loadMediaChunk(50);
+
+        // ==========================================
+        // 4. TOOLBAR CONTROLS (RESCAN, UI TOGGLE, AUTO-SCROLL)
+        // ==========================================
+        const rescanBtn = document.getElementById('rescanBtn');
+        rescanBtn.addEventListener('click', async () => {
+            rescanBtn.innerText = "Scanning...";
+            rescanBtn.disabled = true;
+            rescanBtn.style.background = "#555";
+
+            try {
+                const response = await fetch('/api/refresh');
+                const data = await response.json();
+                console.log(data.status, "Total files:", data.total_files);
+
+                const feed = document.getElementById('feed');
+                feed.innerHTML = "";
+                columns = [];
+                window.scrollTo(0, 0);
+
+                await loadMediaChunk(50);
+            } catch (err) {
+                console.error("Failed to rescan:", err);
+                alert("Error reaching the server. Is media_server.py running?");
+            } finally {
+                rescanBtn.innerText = "Rescan Folders";
+                rescanBtn.disabled = false;
+                rescanBtn.style.background = "#28a745";
+            }
+        });
+
+        function toggleUiVisibility() {
+            document.body.classList.toggle('ui-hidden');
+        }
+        document.getElementById('hideUiBtn').addEventListener('click', toggleUiVisibility);
+        document.getElementById('showUiPill').addEventListener('click', toggleUiVisibility);
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'u' || e.key === 'U') {
+                toggleUiVisibility();
+            }
+        });
+
+        let isAutoScrolling = false;
+        let scrollSpeed = 0.3;
+        let animationFrameId;
+        let scrollAccumulator = 0;
+
+        const toggleBtn = document.getElementById('toggleScrollBtn');
+        const speedSlider = document.getElementById('speedSlider');
+        const speedValue = document.getElementById('speedValue');
+
+        speedValue.innerText = scrollSpeed.toFixed(2);
+
+        toggleBtn.addEventListener('click', () => {
+            isAutoScrolling = !isAutoScrolling;
+            if (isAutoScrolling) {
+                toggleBtn.innerText = "Stop Auto-Scroll";
+                toggleBtn.style.background = "#e0245e";
+                scrollAccumulator = 0;
+                autoScroll();
+            } else {
+                toggleBtn.innerText = "Start Auto-Scroll";
+                toggleBtn.style.background = "#1da1f2";
+                cancelAnimationFrame(animationFrameId);
+            }
+        });
+
+        speedSlider.addEventListener('input', (e) => {
+            scrollSpeed = parseFloat(e.target.value);
+            speedValue.innerText = scrollSpeed.toFixed(2);
+        });
+
+        function autoScroll() {
+            if (!isAutoScrolling) return;
+
+            scrollAccumulator += scrollSpeed;
+            if (scrollAccumulator >= 1) {
+                const pixelsToScroll = Math.floor(scrollAccumulator);
+                window.scrollBy(0, pixelsToScroll);
+                scrollAccumulator -= pixelsToScroll;
+            }
+
+            if (Math.ceil(window.innerHeight + window.scrollY) >= document.body.offsetHeight) {
+                isAutoScrolling = false;
+                toggleBtn.innerText = "Start Auto-Scroll";
+                toggleBtn.style.background = "#1da1f2";
+                return;
+            }
+
+            animationFrameId = requestAnimationFrame(autoScroll);
+        }
+    </script>
+
+</body>
+</html>
