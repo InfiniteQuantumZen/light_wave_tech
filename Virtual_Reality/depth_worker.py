@@ -32,23 +32,247 @@ def _find_runs(mask_1d, min_len=1):
     return [(int(s), int(e)) for s, e in zip(starts, ends) if (e - s) >= min_len]
 
 
+def _finalize_outer_crop(
+    H, W, Hs, Ws, det_stride,
+    left_match_np, right_match_np, left_max, right_max,
+    row_scan_fn,
+):
+    x0 = 0
+    if left_max <= 42:
+        while x0 < Ws and left_match_np[x0]:
+            x0 += 1
+
+    x1 = Ws
+    if right_max <= 42:
+        while x1 > x0 and right_match_np[x1 - 1]:
+            x1 -= 1
+
+    min_bar_x = max(8, int(0.025 * Ws))
+    if x0 < min_bar_x:
+        x0 = 0
+    if (Ws - x1) < min_bar_x:
+        x1 = Ws
+
+    if (x1 - x0) < int(0.15 * Ws):
+        return (0, 0, W, H, True)
+
+    col_margin = min(4, max(0, (x1 - x0) // 16))
+    ix0 = x0 + col_margin
+    ix1 = x1 - col_margin
+    if ix1 <= ix0:
+        return (0, 0, W, H, True)
+
+    top_match_np, bot_match_np, top_max, bot_max = row_scan_fn(ix0, ix1)
+
+    y0 = 0
+    if top_max <= 42:
+        while y0 < Hs and top_match_np[y0]:
+            y0 += 1
+
+    y1 = Hs
+    if bot_max <= 42:
+        while y1 > y0 and bot_match_np[y1 - 1]:
+            y1 -= 1
+
+    min_bar_y = max(8, int(0.025 * Hs))
+    if y0 < min_bar_y:
+        y0 = 0
+    if (Hs - y1) < min_bar_y:
+        y1 = Hs
+
+    if (y1 - y0) < int(0.15 * Hs):
+        return (0, 0, W, H, True)
+
+    fx0 = max(0, x0 * det_stride)
+    fy0 = max(0, y0 * det_stride)
+    fx1 = min(W, x1 * det_stride)
+    fy1 = min(H, y1 * det_stride)
+    return (fx0, fy0, fx1, fy1, False)
+
+
+def detect_outer_video_crop(bgr):
+    """
+    Scan inward from the 4 outer screen edges for uniform black or dark-gray
+    pillarbox/letterbox bars, ignoring dark content inside the video frame.
+    """
+    H, W = bgr.shape[:2]
+    if H < 64 or W < 64:
+        return (0, 0, W, H, False)
+    det_stride = 2 if min(H, W) >= 480 else 1
+    small = bgr[::det_stride, ::det_stride].astype(np.int16)
+    Hs, Ws = small.shape[:2]
+
+    left_ref = np.median(small[:, :2].reshape(-1, 3), axis=0).astype(np.int16)
+    right_ref = np.median(small[:, -2:].reshape(-1, 3), axis=0).astype(np.int16)
+
+    left_match = (np.abs(small - left_ref).max(axis=2) <= 6).mean(axis=0) >= 0.96
+    right_match = (np.abs(small - right_ref).max(axis=2) <= 6).mean(axis=0) >= 0.96
+
+    def _row_scan(ix0, ix1):
+        sub = small[:, ix0:ix1]
+        top_ref = np.median(sub[:2].reshape(-1, 3), axis=0).astype(np.int16)
+        bot_ref = np.median(sub[-2:].reshape(-1, 3), axis=0).astype(np.int16)
+        top_m = (np.abs(sub - top_ref).max(axis=2) <= 6).mean(axis=1) >= 0.96
+        bot_m = (np.abs(sub - bot_ref).max(axis=2) <= 6).mean(axis=1) >= 0.96
+        return top_m, bot_m, int(top_ref.max()), int(bot_ref.max())
+
+    return _finalize_outer_crop(
+        H, W, Hs, Ws, det_stride,
+        left_match, right_match, int(left_ref.max()), int(right_ref.max()),
+        _row_scan,
+    )
+
+
+def detect_outer_video_crop_gpu(t_bgr):
+    """GPU-resident edge-inward pillarbox/letterbox crop detector."""
+    H, W = int(t_bgr.shape[0]), int(t_bgr.shape[1])
+    if H < 64 or W < 64:
+        return (0, 0, W, H, False)
+    det_stride = 2 if min(H, W) >= 480 else 1
+    small = t_bgr[::det_stride, ::det_stride].to(torch.int16)
+    Hs, Ws = int(small.shape[0]), int(small.shape[1])
+
+    left_ref = torch.median(small[:, :2].reshape(-1, 3).float(), dim=0).values.to(torch.int16)
+    right_ref = torch.median(small[:, -2:].reshape(-1, 3).float(), dim=0).values.to(torch.int16)
+
+    left_match = ((small - left_ref).abs().max(dim=2).values <= 6).float().mean(dim=0) >= 0.96
+    right_match = ((small - right_ref).abs().max(dim=2).values <= 6).float().mean(dim=0) >= 0.96
+    lr_np = torch.stack([left_match, right_match], dim=0).cpu().numpy()
+    lr_max = torch.stack([left_ref.max(), right_ref.max()]).cpu().tolist()
+
+    def _row_scan(ix0, ix1):
+        sub = small[:, ix0:ix1]
+        top_ref = torch.median(sub[:2].reshape(-1, 3).float(), dim=0).values.to(torch.int16)
+        bot_ref = torch.median(sub[-2:].reshape(-1, 3).float(), dim=0).values.to(torch.int16)
+        top_m = ((sub - top_ref).abs().max(dim=2).values <= 6).float().mean(dim=1) >= 0.96
+        bot_m = ((sub - bot_ref).abs().max(dim=2).values <= 6).float().mean(dim=1) >= 0.96
+        tb_np = torch.stack([top_m, bot_m], dim=0).cpu().numpy()
+        tb_max = torch.stack([top_ref.max(), bot_ref.max()]).cpu().tolist()
+        return tb_np[0], tb_np[1], int(tb_max[0]), int(tb_max[1])
+
+    return _finalize_outer_crop(
+        H, W, Hs, Ws, det_stride,
+        lr_np[0], lr_np[1], int(lr_max[0]), int(lr_max[1]),
+        _row_scan,
+    )
+
+
+class TemporalCropStabilizer:
+    """
+    Prevents dark scenes or fade-to-blacks near the edges of a 16:9 / 4:3 / 9:16 video
+    from shrinking the detected video rectangle, while expanding back immediately when
+    bright content appears.
+    """
+
+    def __init__(self, shrink_hold_frames=60, expand_confirm_frames=2, deadband_px=6):
+        self.shrink_hold_frames = shrink_hold_frames
+        self.expand_confirm_frames = expand_confirm_frames
+        self.deadband_px = deadband_px
+        self.reset()
+
+    def reset(self):
+        self.frame_wh = None
+        self.box = None
+        self._shrink_cand = None
+        self._shrink_count = 0
+        self._expand_cand = None
+        self._expand_count = 0
+
+    def update(self, raw_crop, w_in, h_in):
+        x0, y0, x1, y1, all_dark = raw_crop
+        if self.frame_wh != (w_in, h_in):
+            self.reset()
+            self.frame_wh = (w_in, h_in)
+
+        if all_dark:
+            return self.box if self.box is not None else (0, 0, w_in, h_in)
+
+        if self.box is None:
+            self.box = (x0, y0, x1, y1)
+            return self.box
+
+        ox0, oy0, ox1, oy1 = self.box
+
+        # Snap tiny compression/stride wobble onto the current box
+        if abs(x0 - ox0) <= self.deadband_px:
+            x0 = ox0
+        if abs(y0 - oy0) <= self.deadband_px:
+            y0 = oy0
+        if abs(x1 - ox1) <= self.deadband_px:
+            x1 = ox1
+        if abs(y1 - oy1) <= self.deadband_px:
+            y1 = oy1
+
+        # 1. Fast expansion whenever bright content shows outside the current crop
+        needs_expand = (x0 < ox0) or (y0 < oy0) or (x1 > ox1) or (y1 > oy1)
+        if needs_expand:
+            exp_box = (min(ox0, x0), min(oy0, y0), max(ox1, x1), max(oy1, y1))
+            if self._expand_cand is not None and max(
+                abs(a - b) for a, b in zip(exp_box, self._expand_cand)
+            ) <= 12:
+                self._expand_count += 1
+            else:
+                self._expand_cand = exp_box
+                self._expand_count = 1
+
+            self._shrink_cand = None
+            self._shrink_count = 0
+
+            if self._expand_count >= self.expand_confirm_frames:
+                self.box = exp_box
+                self._expand_cand = None
+                self._expand_count = 0
+            return self.box
+
+        self._expand_cand = None
+        self._expand_count = 0
+
+        # 2. Slow shrink only if the narrower aspect holds steadily (actual format switch)
+        if (x0, y0, x1, y1) != self.box:
+            cand = (x0, y0, x1, y1)
+            if self._shrink_cand is not None and max(
+                abs(a - b) for a, b in zip(cand, self._shrink_cand)
+            ) <= 16:
+                self._shrink_count += 1
+            else:
+                self._shrink_cand = cand
+                self._shrink_count = 1
+
+            if self._shrink_count >= self.shrink_hold_frames:
+                self.box = cand
+                self._shrink_cand = None
+                self._shrink_count = 0
+        else:
+            self._shrink_cand = None
+            self._shrink_count = 0
+
+        return self.box
+
+
 def _finalize_masonry_runs(
     H, W, Hs, Ws, det_stride, feed_y0, feed_y1,
     columns, bg_max, col_card_rows, std_fn
 ):
     zero_bounds = (0.0, 0.0, 0.0, 0.0)
 
-    if len(columns) == 1 and bg_max <= 4:
-        cx0, cx1 = columns[0]
-        x0 = max(0, cx0 * det_stride)
-        x1 = min(W, cx1 * det_stride)
-        if (x1 - x0) >= int(0.90 * W):
-            return [(0, 0, W, H, 0)], "full", zero_bounds
-        return [(x0, 0, x1, H, 0)], "full", zero_bounds
+    # Pure-black outer regions or single-column layouts belong to the outer cropper, not masonry
+    if bg_max <= 4 or len(columns) < 2:
+        return None
+
+    # Validate that columns actually look like a multi-column CSS grid with narrow gutters
+    max_internal_gap = max(48 // det_stride, int(0.05 * Ws))
+    narrow_gaps = 0
+    for i in range(len(columns) - 1):
+        g = columns[i + 1][0] - columns[i][1]
+        if 1 <= g <= max_internal_gap:
+            narrow_gaps += 1
+    if narrow_gaps == 0:
+        return None
 
     slices = []
     min_card_h = max(24, 68 // det_stride)
     candidates = []
+    cols_with_cards = set()
 
     for col_idx, (cx0, cx1, ix0, ix1, is_card_row) in enumerate(col_card_rows):
         if len(is_card_row) >= 3:
@@ -70,79 +294,72 @@ def _finalize_masonry_runs(
         for (_, _, _, _, x0, y0, x1, y1, col_idx), p_std in zip(candidates, stds):
             if p_std >= 4.5:
                 slices.append((x0, y0, x1, y1, col_idx))
+                cols_with_cards.add(col_idx)
 
-    if len(columns) == 1 and len(slices) <= 1:
-        return [(0, 0, W, H, 0)], "full", zero_bounds
+    if len(cols_with_cards) < 2 or len(slices) < 2:
+        return None
 
     if len(slices) > MAX_MASONRY_SLICES:
         slices.sort(key=lambda s: (s[2] - s[0]) * (s[3] - s[1]), reverse=True)
         slices = slices[:MAX_MASONRY_SLICES]
 
-    layout_kind = "masonry" if len(columns) >= 2 or len(slices) >= 2 else "full"
-    if layout_kind == "masonry":
-        feed_bounds_uv = (
-            max(0.0, (columns[0][0] * det_stride) / float(W)),
-            max(0.0, (feed_y0 * det_stride) / float(H)),
-            min(1.0, (columns[-1][1] * det_stride) / float(W)),
-            min(1.0, (feed_y1 * det_stride) / float(H)),
-        )
-    else:
-        feed_bounds_uv = zero_bounds
-
-    return slices, layout_kind, feed_bounds_uv
+    feed_bounds_uv = (
+        max(0.0, (columns[0][0] * det_stride) / float(W)),
+        max(0.0, (feed_y0 * det_stride) / float(H)),
+        min(1.0, (columns[-1][1] * det_stride) / float(W)),
+        min(1.0, (feed_y1 * det_stride) / float(H)),
+    )
+    return slices, "masonry", feed_bounds_uv
 
 
 def detect_masonry_slices(bgr):
-    """CPU masonry card detector (fallback when desktop capture is CPU-resident)."""
+    """CPU masonry card detector (returns None if screen is not a multi-column masonry feed)."""
     H, W = bgr.shape[:2]
     det_stride = 2 if min(H, W) >= 480 else 1
     small = bgr[::det_stride, ::det_stride].astype(np.int16)
     Hs, Ws = small.shape[:2]
-    zero_bounds = (0.0, 0.0, 0.0, 0.0)
 
     y_scan0 = int(Hs * 0.16)
     y_scan1 = int(Hs * 0.88)
     if (y_scan1 - y_scan0) < 20:
-        return [(0, 0, W, H, 0)], "full", zero_bounds
+        return None
 
     band = small[y_scan0:y_scan1]
     sub = band[::3]
-    is_dark = sub.max(axis=2) <= 58
+    is_dark = sub.max(axis=2) <= 34
     is_vflat = np.abs(sub[1:] - sub[:-1]).max(axis=2) <= 3
-    is_gutter_col = (is_dark[:-1] & is_vflat).mean(axis=0) >= 0.78
+    is_gutter_col = (is_dark[:-1] & is_vflat).mean(axis=0) >= 0.88
 
     gutter_cols = np.where(is_gutter_col)[0]
-    if len(gutter_cols) > 0:
-        sample_cols = gutter_cols[::max(1, len(gutter_cols) // 32)]
-        bg_bgr = np.median(sub[:, sample_cols, :], axis=(0, 1)).astype(np.int16)
-        is_bg = np.abs(small - bg_bgr).max(axis=2) <= 6
-    else:
-        bg_bgr = np.array([18, 18, 18], dtype=np.int16)
-        mx = small.max(axis=2)
-        mn = small.min(axis=2)
-        is_bg = (mx <= 34) & (mn >= 8) & ((mx - mn) <= 8)
+    if len(gutter_cols) == 0:
+        return None
+
+    sample_cols = gutter_cols[::max(1, len(gutter_cols) // 32)]
+    bg_bgr = np.median(sub[:, sample_cols, :], axis=(0, 1)).astype(np.int16)
+    if int(bg_bgr.max()) <= 4:
+        return None
+    is_bg = np.abs(small - bg_bgr).max(axis=2) <= 6
 
     min_col_w = max(36 // det_stride, int(0.06 * Ws))
     columns = _find_runs(~is_gutter_col, min_len=min_col_w)
-    if len(columns) == 0:
-        return [(0, 0, W, H, 0)], "full", zero_bounds
+    if len(columns) < 2:
+        return None
 
     feed_y0, feed_y1 = 0, Hs
-    if len(columns) >= 2:
-        gap_mask = np.zeros(Ws, dtype=bool)
-        for i in range(len(columns) - 1):
-            g0, g1 = columns[i][1], columns[i + 1][0]
-            if g1 > g0:
-                gap_mask[g0:g1] = True
-        gap_xs = np.where(gap_mask)[0]
-        if len(gap_xs) > 0:
-            gutter_alive = is_bg[:, gap_xs].mean(axis=1) >= 0.55
-            if len(gutter_alive) >= 6:
-                stable = gutter_alive[:-2] & gutter_alive[1:-1] & gutter_alive[2:]
-                alive_idx = np.where(stable)[0]
-                if len(alive_idx) >= 8:
-                    feed_y0 = int(alive_idx[0])
-                    feed_y1 = min(Hs, int(alive_idx[-1]) + 3)
+    gap_mask = np.zeros(Ws, dtype=bool)
+    for i in range(len(columns) - 1):
+        g0, g1 = columns[i][1], columns[i + 1][0]
+        if g1 > g0:
+            gap_mask[g0:g1] = True
+    gap_xs = np.where(gap_mask)[0]
+    if len(gap_xs) > 0:
+        gutter_alive = is_bg[:, gap_xs].mean(axis=1) >= 0.55
+        if len(gutter_alive) >= 6:
+            stable = gutter_alive[:-2] & gutter_alive[1:-1] & gutter_alive[2:]
+            alive_idx = np.where(stable)[0]
+            if len(alive_idx) >= 8:
+                feed_y0 = int(alive_idx[0])
+                feed_y1 = min(Hs, int(alive_idx[-1]) + 3)
 
     col_card_rows = []
     for cx0, cx1 in columns:
@@ -163,63 +380,57 @@ def detect_masonry_slices(bgr):
 
 
 def detect_masonry_slices_gpu(t_bgr):
-    """
-    GPU-resident masonry card detector operating on (H, W, 3) uint8 CUDA BGR tensor.
-    Transfers only ~4 KB of 1D boolean/float summaries instead of the full image.
-    """
+    """GPU masonry card detector (returns None if screen is not a multi-column masonry feed)."""
     H, W = int(t_bgr.shape[0]), int(t_bgr.shape[1])
     det_stride = 2 if min(H, W) >= 480 else 1
     small = t_bgr[::det_stride, ::det_stride].to(torch.int16)
     Hs, Ws = int(small.shape[0]), int(small.shape[1])
-    zero_bounds = (0.0, 0.0, 0.0, 0.0)
 
     y_scan0 = int(Hs * 0.16)
     y_scan1 = int(Hs * 0.88)
     if (y_scan1 - y_scan0) < 20:
-        return [(0, 0, W, H, 0)], "full", zero_bounds
+        return None
 
     band = small[y_scan0:y_scan1]
     sub = band[::3]
-    is_dark = sub.max(dim=2).values <= 58
+    is_dark = sub.max(dim=2).values <= 34
     is_vflat = (sub[1:] - sub[:-1]).abs().max(dim=2).values <= 3
-    is_gutter_col = (is_dark[:-1] & is_vflat).float().mean(dim=0) >= 0.78
+    is_gutter_col = (is_dark[:-1] & is_vflat).float().mean(dim=0) >= 0.88
 
     gutter_cols = torch.nonzero(is_gutter_col, as_tuple=False).squeeze(1)
-    if gutter_cols.numel() > 0:
-        step = max(1, int(gutter_cols.numel()) // 32)
-        sample_cols = gutter_cols[::step]
-        bg_bgr = torch.median(sub[:, sample_cols, :].reshape(-1, 3), dim=0).values.to(torch.int16)
-        is_bg = (small - bg_bgr).abs().max(dim=2).values <= 6
-        bg_max = int(bg_bgr.max().item())
-    else:
-        mx = small.max(dim=2).values
-        mn = small.min(dim=2).values
-        is_bg = (mx <= 34) & (mn >= 8) & ((mx - mn) <= 8)
-        bg_max = 18
+    if gutter_cols.numel() == 0:
+        return None
+
+    step = max(1, int(gutter_cols.numel()) // 32)
+    sample_cols = gutter_cols[::step]
+    bg_bgr = torch.median(sub[:, sample_cols, :].reshape(-1, 3).float(), dim=0).values.to(torch.int16)
+    bg_max = int(bg_bgr.max().item())
+    if bg_max <= 4:
+        return None
+    is_bg = (small - bg_bgr).abs().max(dim=2).values <= 6
 
     is_gutter_np = is_gutter_col.cpu().numpy()
     min_col_w = max(36 // det_stride, int(0.06 * Ws))
     columns = _find_runs(~is_gutter_np, min_len=min_col_w)
-    if len(columns) == 0:
-        return [(0, 0, W, H, 0)], "full", zero_bounds
+    if len(columns) < 2:
+        return None
 
     feed_y0, feed_y1 = 0, Hs
-    if len(columns) >= 2:
-        gap_mask = np.zeros(Ws, dtype=bool)
-        for i in range(len(columns) - 1):
-            g0, g1 = columns[i][1], columns[i + 1][0]
-            if g1 > g0:
-                gap_mask[g0:g1] = True
-        gap_xs_np = np.where(gap_mask)[0]
-        if len(gap_xs_np) > 0:
-            gap_xs_t = torch.from_numpy(gap_xs_np).to(small.device)
-            gutter_alive = (is_bg[:, gap_xs_t].float().mean(dim=1) >= 0.55).cpu().numpy()
-            if len(gutter_alive) >= 6:
-                stable = gutter_alive[:-2] & gutter_alive[1:-1] & gutter_alive[2:]
-                alive_idx = np.where(stable)[0]
-                if len(alive_idx) >= 8:
-                    feed_y0 = int(alive_idx[0])
-                    feed_y1 = min(Hs, int(alive_idx[-1]) + 3)
+    gap_mask = np.zeros(Ws, dtype=bool)
+    for i in range(len(columns) - 1):
+        g0, g1 = columns[i][1], columns[i + 1][0]
+        if g1 > g0:
+            gap_mask[g0:g1] = True
+    gap_xs_np = np.where(gap_mask)[0]
+    if len(gap_xs_np) > 0:
+        gap_xs_t = torch.from_numpy(gap_xs_np).to(small.device)
+        gutter_alive = (is_bg[:, gap_xs_t].float().mean(dim=1) >= 0.55).cpu().numpy()
+        if len(gutter_alive) >= 6:
+            stable = gutter_alive[:-2] & gutter_alive[1:-1] & gutter_alive[2:]
+            alive_idx = np.where(stable)[0]
+            if len(alive_idx) >= 8:
+                feed_y0 = int(alive_idx[0])
+                feed_y1 = min(Hs, int(alive_idx[-1]) + 3)
 
     valid_cols = []
     card_row_tensors = []
@@ -337,7 +548,6 @@ def _solve_scroll_curve(ref_strip, cur_strip, row_step, h_in):
 
 
 def estimate_scroll_dy_uv(bgra_frame, depth_meta):
-    """CPU-frame scroll estimator (Phase 3 CPU path)."""
     if bgra_frame is None or depth_meta is None:
         return 0.0
     strip_info = depth_meta.get("scroll_info")
@@ -366,7 +576,6 @@ def estimate_scroll_dy_uv(bgra_frame, depth_meta):
 
 
 def estimate_scroll_dy_uv_gpu(gpu_bgra, depth_meta):
-    """Zero-copy GPU-frame scroll estimator (slices BGR directly inside CUDA VRAM)."""
     if gpu_bgra is None or depth_meta is None:
         return 0.0
     strip_info = depth_meta.get("scroll_info")
@@ -447,6 +656,7 @@ class DepthWorker:
         self.std = None
         self._q_levels = None
         self._reset_cache_flag = False
+        self._crop_stabilizer = TemporalCropStabilizer()
         self._thread = None
 
         if preload:
@@ -502,7 +712,6 @@ class DepthWorker:
         self.frame_event.set()
 
     def submit_gpu_frame(self, gpu_bgra, cap_event=None, frame_seq=0):
-        """Zero-CPU submit from a CUDA BGRA frame (caller stream must have waited cap_event or pass cap_event)."""
         if not self.enabled or gpu_bgra is None:
             return
         self._ensure_thread_started()
@@ -660,6 +869,32 @@ class DepthWorker:
             return buckets[1][0], buckets[1][1], 24
         return buckets[2][0], buckets[2][1], 24
 
+    def _select_slices(self, t_gpu, bgr_cpu, w_in, h_in):
+        zero_bounds = (0.0, 0.0, 0.0, 0.0)
+        if self.slice_mode == "full":
+            self._crop_stabilizer.reset()
+            return [(0, 0, w_in, h_in, 0)], "full", zero_bounds
+
+        if self.slice_mode == "masonry":
+            masonry_res = (
+                detect_masonry_slices_gpu(t_gpu)
+                if t_gpu is not None
+                else detect_masonry_slices(bgr_cpu)
+            )
+            if masonry_res is not None:
+                self._crop_stabilizer.reset()
+                return masonry_res
+
+        raw_crop = (
+            detect_outer_video_crop_gpu(t_gpu)
+            if t_gpu is not None
+            else detect_outer_video_crop(bgr_cpu)
+        )
+        cx0, cy0, cx1, cy1 = self._crop_stabilizer.update(raw_crop, w_in, h_in)
+        is_cropped = (cx0 > 0 or cy0 > 0 or cx1 < w_in or cy1 < h_in)
+        kind = "crop" if is_cropped else "full"
+        return [(cx0, cy0, cx1, cy1, 0)], kind, zero_bounds
+
     def _run(self):
         self._load_model()
         if not self.model_ready:
@@ -707,6 +942,7 @@ class DepthWorker:
                 if self._reset_cache_flag:
                     slice_cache = []
                     prev_boxes = None
+                    self._crop_stabilizer.reset()
                     self._reset_cache_flag = False
                     if self.use_trt and self.trt_manager is not None:
                         ref_hw = self.initial_frame_hw if self.initial_frame_hw is not None else (w_in, h_in)
@@ -725,15 +961,9 @@ class DepthWorker:
                         if in_ev is not None:
                             self.infer_stream.wait_event(in_ev)
                         t_gpu = t_bgr_gpu
-                        if self.slice_mode == "masonry":
-                            slices, layout_kind, feed_bounds_uv = detect_masonry_slices_gpu(t_gpu)
-                        else:
-                            slices, layout_kind, feed_bounds_uv = [(0, 0, w_in, h_in, 0)], "full", (0.0, 0.0, 0.0, 0.0)
+                        slices, layout_kind, feed_bounds_uv = self._select_slices(t_gpu, None, w_in, h_in)
                     else:
-                        if self.slice_mode == "masonry":
-                            slices, layout_kind, feed_bounds_uv = detect_masonry_slices(bgr_cpu)
-                        else:
-                            slices, layout_kind, feed_bounds_uv = [(0, 0, w_in, h_in, 0)], "full", (0.0, 0.0, 0.0, 0.0)
+                        slices, layout_kind, feed_bounds_uv = self._select_slices(None, bgr_cpu, w_in, h_in)
                         t_gpu = torch.from_numpy(bgr_cpu).to("cuda", non_blocking=True)
 
                     t_full_rgb = t_gpu[:, :, [2, 1, 0]].permute(2, 0, 1).unsqueeze(0).float().div_(255.0)
@@ -963,7 +1193,6 @@ class DepthWorker:
                         depth_out = canvas[0, 0].half().contiguous()
                         out_ev = torch.cuda.Event()
                         out_ev.record(self.infer_stream)
-                        # Sync on worker thread for accurate GPU FPS readout without touching VR thread
                         out_ev.synchronize()
                         is_gpu_out = True
                     else:

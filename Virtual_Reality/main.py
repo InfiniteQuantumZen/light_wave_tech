@@ -21,6 +21,7 @@ def _print_controls(backend_kind):
         print("  [P]             Toggle HMD Faux Parallax")
         print("  [L]             Lock / Unlock HMD 6-DOF Pose")
         print("  [F4]            Toggle SteamVR Dashboard Auto-Dismiss Lock")
+        print("  [F5]            Toggle 3-DOF Seated Position Lock (Rotation Only)")
     else:
         print("  [G]             Toggle Palette (Red/Cyan <-> Green/Magenta)")
         print("  [M]             Toggle Anaglyph 3D vs 2D")
@@ -29,20 +30,24 @@ def _print_controls(backend_kind):
     print("  [F3]            Toggle Xbox Controller Rig Control (Game Passthrough)")
     print("  [[ / ]] / DPad  Adjust DepthAI Relief Strength")
     print("  [, / .] / DPadU Adjust Stereo Convergence (push/pull depth plane)")
-    print("  [K] / [PadBACK] Toggle Masonry Per-Card Slicing <-> Full Canvas")
+    print("  [K] / [PadBACK] Cycle Slicing: Auto (Masonry+Crop) -> Crop -> Full")
     print("  [J] / [Pad L3]  Cycle DepthAI Quality Preset (Fast / Balanced / Ultra)")
     print("  [S]             Swap Left / Right Channels")
     print("  [H] / [Pad B]   Toggle Hologram Float & Sway")
     print("  [T] / [Pad X]   Toggle Wall / Floor / Ceiling Tilt")
     print("  [F1] / [Pad A]  Recenter Virtual Screen")
-    print("  [R] / [START]   Reset Screen Pose & Convergence")
+    print("  [R] / [START]   Reset Screen Pose & Convergence (Keeps Startup Curve)")
     print("  [C]             Toggle Cursor | [+/-] / [LB/RB] Width | [ESC] Quit")
 
-def create_backend(mode, monitor_rect, rig, depth_worker, enable_gl_interop=True, lock_dashboard=False):
+
+def create_backend(
+    mode, monitor_rect, rig, depth_worker,
+    enable_gl_interop=True, lock_dashboard=False, log_pose=False
+):
     if mode == "vr":
         return OpenVRBackend(
             monitor_rect, rig, depth_worker=depth_worker,
-            enable_gl_interop=enable_gl_interop, lock_dashboard=lock_dashboard
+            enable_gl_interop=enable_gl_interop, lock_dashboard=lock_dashboard, log_pose=log_pose
         )
     if mode == "anaglyph":
         return DesktopAnaglyphBackend(
@@ -53,7 +58,7 @@ def create_backend(mode, monitor_rect, rig, depth_worker, enable_gl_interop=True
         try:
             return OpenVRBackend(
                 monitor_rect, rig, depth_worker=depth_worker,
-                enable_gl_interop=enable_gl_interop, lock_dashboard=lock_dashboard
+                enable_gl_interop=enable_gl_interop, lock_dashboard=lock_dashboard, log_pose=log_pose
             )
         except Exception as e:
             print(f"SteamVR unavailable ({e}); launching Desktop Anaglyph 3D mode.")
@@ -72,7 +77,7 @@ def main():
     parser.add_argument("--depth-model", default=DEFAULT_DEPTH_MODEL_PATH, help="Local path or HF model ID")
     parser.add_argument("--depth-engine", choices=["auto", "trt", "pytorch"], default="auto")
     parser.add_argument("--trt-cache-dir", default=DEFAULT_TRT_CACHE_DIR, help="Directory for ONNX/TensorRT cache")
-    parser.add_argument("--depth-slice", choices=["masonry", "full"], default="masonry")
+    parser.add_argument("--depth-slice", choices=["masonry", "crop", "full"], default="masonry")
     parser.add_argument("--depth-preset", choices=["fast", "balanced", "ultra"], default="balanced")
     parser.add_argument(
         "--max-depth-fps",
@@ -80,10 +85,10 @@ def main():
         default=45.0,
         help="Cap DepthAI FPS to protect SteamVR frame pacing on RTX 3060 (0 = uncapped)",
     )
-    parser.add_argument(
+    parser.add_argument( 
         "--curve-deg",
         type=float,
-        default=110.0,
+        default=100.0,
         help="Horizontal screen curve wrap angle in degrees (0 = flat, try 40..75 for 21:9)",
     )
     parser.add_argument(
@@ -96,6 +101,16 @@ def main():
         "--no-dashboard",
         action="store_true",
         help="Continuously dismiss SteamVR dashboard popups during session",
+    )
+    parser.add_argument(
+        "--seat-lock",
+        action="store_true",
+        help="3-DOF mode: lock HMD XYZ position while keeping full rotation tracking",
+    )
+    parser.add_argument(
+        "--log-pose",
+        action="store_true",
+        help="Print HMD & screen pose once per second to diagnose tracking drift",
     )
     parser.add_argument("--no-preload-depth", action="store_true", help="Delay loading Depth Anything V2")
     parser.add_argument("--no-gpu-capture", action="store_true", help="Force CPU capture path (debug/compare)")
@@ -130,10 +145,10 @@ def main():
     )
     capturer.ready_event.wait(timeout=2.0)
 
-    rig = VirtualScreenRig(enable_xbox=not args.no_xbox)
+    rig = VirtualScreenRig(enable_xbox=not args.no_xbox, curve_angle_deg=args.curve_deg)
     rig.depth_preset_idx = preset_idx
     rig.depth_slice_mode = args.depth_slice
-    rig.curve_angle_deg = max(0.0, min(140.0, float(args.curve_deg)))
+    rig.seat_lock = bool(args.seat_lock)
 
     try:
         backend = create_backend(
@@ -143,6 +158,7 @@ def main():
             depth_worker,
             enable_gl_interop=not args.no_gl_interop,
             lock_dashboard=args.no_dashboard,
+            log_pose=args.log_pose,
         )
     except Exception as e:
         print(f"Failed to initialize backend '{args.backend}': {e}")
@@ -162,13 +178,15 @@ def main():
             dt = min(max(now - prev_loop_t, 1e-4), 0.05)
             prev_loop_t = now
 
+            eff_hmd = backend.effective_hmd_mat()
+
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.VIDEORESIZE:
                     backend.handle_resize(event.w, event.h)
                 elif event.type == pygame.KEYDOWN:
-                    action = rig.handle_keydown(event.key, backend.hmd_mat, backend.has_valid_hmd)
+                    action = rig.handle_keydown(event.key, eff_hmd, backend.has_valid_hmd)
                     if action == "quit":
                         running = False
                     elif action == "toggle_fullscreen":
@@ -177,6 +195,8 @@ def main():
                         backend.toggle_clickthrough()
                     elif action == "toggle_hmd_lock":
                         backend.toggle_hmd_lock()
+                    elif action == "toggle_seat_lock":
+                        backend.toggle_seat_lock()
                     elif action == "toggle_dash_lock":
                         backend.toggle_dash_lock()
 
@@ -186,7 +206,7 @@ def main():
             elif global_action == "toggle_clickthrough":
                 backend.toggle_clickthrough()
 
-            rig.update_xbox(dt, backend.hmd_mat, backend.has_valid_hmd)
+            rig.update_xbox(dt, eff_hmd, backend.has_valid_hmd)
             backend.render_frame(capturer, dt, now)
 
             if now - last_title_t > 0.5:

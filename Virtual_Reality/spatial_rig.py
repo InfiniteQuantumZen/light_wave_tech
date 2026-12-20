@@ -132,20 +132,24 @@ def _safe_pressed(pad, name):
 # VIRTUAL SCREEN RIG (SHARED BY VR & ANAGLYPH)
 # ==========================================
 class VirtualScreenRig:
-    def __init__(self, backend_kind="vr", enable_xbox=True):
+    def __init__(self, backend_kind="vr", enable_xbox=True, curve_angle_deg=0.0):
         self.backend_kind = backend_kind
         self.pad = XboxController()
         self.enable_xbox = bool(enable_xbox)
 
         self.enable_hmd_faux_parallax = ENABLE_HMD_FAUX_PARALLAX
         self.enable_hmd_tracking = ENABLE_HMD_TRACKING
+        self.seat_lock = False  # [F5] Lock HMD XYZ position while keeping full head rotation
+
+        clamped_curve = max(0.0, min(140.0, float(curve_angle_deg)))
+        self.default_curve_angle_deg = clamped_curve
+        self.curve_angle_deg = clamped_curve
 
         self.screen_dist = SCREEN_DISTANCE_M
         self.screen_width = SCREEN_WIDTH_M
         self.screen_height_offset = 0.0
         self.screen_side_offset = 0.0
         self.screen_pitch = 0.0
-        self.curve_angle_deg = 0.0
 
         self.screen_anchor = np.array([0.0, SCREEN_HEIGHT_OFFSET_M, 0.0], dtype=np.float32)
         self.screen_fwd_xz = np.array([0.0, 0.0, -1.0], dtype=np.float32)
@@ -181,7 +185,6 @@ class VirtualScreenRig:
             self.pad.lx = self.pad.ly = self.pad.rx = self.pad.ry = 0.0
             self.pad.lt = self.pad.rt = 0.0
         else:
-            # Prime state twice so held game buttons do not trigger a false press
             self.pad.update()
             self.pad.update()
         print(f"Xbox VR Rig Control: {'ENABLED' if self.enable_xbox else 'DISABLED (Game Passthrough)'}")
@@ -200,7 +203,7 @@ class VirtualScreenRig:
         self.screen_height_offset = 0.0
         self.screen_side_offset = 0.0
         self.screen_pitch = 0.0
-        self.curve_angle_deg = 0.0
+        self.curve_angle_deg = self.default_curve_angle_deg
         self.holo_enabled = False
         self.convergence = DEFAULT_CONVERGENCE
         if has_valid_hmd:
@@ -212,7 +215,6 @@ class VirtualScreenRig:
             self.neutral_hmd_pos = None
 
     def toggle_floor_mode(self):
-        # Cycle: Wall (0 deg) -> Floor (-90 deg) -> Ceiling (+90 deg) -> Wall
         if abs(self.screen_pitch) <= np.pi * 0.25:
             self.screen_pitch = -np.pi * 0.5
             self.screen_height_offset = -1.0
@@ -224,7 +226,9 @@ class VirtualScreenRig:
             self.screen_height_offset = 0.0
 
     def toggle_depth_slice_mode(self):
-        self.depth_slice_mode = "full" if self.depth_slice_mode == "masonry" else "masonry"
+        order = ("masonry", "crop", "full")
+        idx = order.index(self.depth_slice_mode) if self.depth_slice_mode in order else 0
+        self.depth_slice_mode = order[(idx + 1) % len(order)]
 
     def cycle_depth_preset(self):
         self.depth_preset_idx = (self.depth_preset_idx + 1) % 3
@@ -253,6 +257,8 @@ class VirtualScreenRig:
             self.set_xbox_enabled(not self.enable_xbox)
         elif key == pygame.K_F4:
             return "toggle_dash_lock"
+        elif key == pygame.K_F5:
+            return "toggle_seat_lock"
         elif key == pygame.K_d:
             self.stereo_enabled = not self.stereo_enabled
         elif key == pygame.K_v:

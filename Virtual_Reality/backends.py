@@ -157,8 +157,12 @@ def _format_depth_tag(depth_worker, rig):
     preset_name = DEPTH_QUALITY_PRESETS[rig.depth_preset_idx][0]
     if rig.depth_slice_mode == "full":
         scope = "Full"
+    elif rig.depth_slice_mode == "crop":
+        scope = "Crop" if depth_worker.last_layout_kind == "crop" else "CropFull"
     elif depth_worker.last_layout_kind == "masonry":
         scope = f"Masonry:{depth_worker.last_slice_count}"
+    elif depth_worker.last_layout_kind == "crop":
+        scope = "AutoCrop"
     else:
         scope = "FullAuto"
     eng = depth_worker.engine_backend_label
@@ -183,7 +187,10 @@ def _format_pad_tag(rig):
 # BACKEND A: STEAMVR DEPTHAI THEATER
 # ==========================================
 class OpenVRBackend:
-    def __init__(self, monitor_rect, rig, depth_worker=None, enable_gl_interop=True, lock_dashboard=False):
+    def __init__(
+        self, monitor_rect, rig, depth_worker=None,
+        enable_gl_interop=True, lock_dashboard=False, log_pose=False
+    ):
         if not HAS_OPENVR:
             raise RuntimeError("openvr package is not installed.")
 
@@ -192,6 +199,8 @@ class OpenVRBackend:
         self.depth_worker = depth_worker
         self.enable_gl_interop = bool(enable_gl_interop)
         self.lock_dashboard = bool(lock_dashboard)
+        self.log_pose = bool(log_pose)
+        self._last_pose_log_t = 0.0
         self.rig.backend_kind = "vr"
         self.rig.depth_strength = DEFAULT_DEPTH_STRENGTH_VR
 
@@ -201,7 +210,6 @@ class OpenVRBackend:
         self.last_dash_dismiss_t = 0.0
         self.auto_dismiss_until = time.perf_counter() + 10.0
 
-        # Temporarily suppress SteamVR theater/dashboard app-launch popups during session
         self._vr_settings = None
         self._saved_vr_bools = {}
         try:
@@ -295,6 +303,9 @@ class OpenVRBackend:
         self._locked_hmd_mat[1, 3] = SCREEN_HEIGHT_OFFSET_M
         self._locked_hmd_bytes = self._locked_hmd_mat.T.tobytes()
 
+        self._seat_pos = np.array([0.0, SCREEN_HEIGHT_OFFSET_M, 0.0], dtype=np.float32)
+        self._has_seat_pos = False
+
         self._cleared_off_mirror = False
         self._gpu_cap_seen = False
 
@@ -322,6 +333,18 @@ class OpenVRBackend:
         self.mirror_left_fbo = self.ctx.framebuffer(color_attachments=[self.ctx.texture((mw, mh), 4)])
         self.mirror_right_fbo = self.ctx.framebuffer(color_attachments=[self.ctx.texture((mw, mh), 4)])
 
+    def effective_hmd_mat(self):
+        if not self.rig.enable_hmd_tracking:
+            return self._locked_hmd_mat
+        if self.rig.seat_lock and self.has_valid_hmd:
+            mat = self.hmd_mat.copy()
+            if not self._has_seat_pos:
+                self._seat_pos = self.hmd_mat[:3, 3].copy()
+                self._has_seat_pos = True
+            mat[:3, 3] = self._seat_pos
+            return mat
+        return self.hmd_mat
+
     def handle_resize(self, w, h):
         self.win_w, self.win_h = max(1, w), max(1, h)
         self.mirror_inv_proj = get_mirror_inv_proj(65.0, self.win_w / float(self.win_h), 0.1, 100.0)
@@ -345,6 +368,13 @@ class OpenVRBackend:
                 self._locked_hmd_mat[1, 3] = SCREEN_HEIGHT_OFFSET_M
                 self._locked_hmd_bytes = self._locked_hmd_mat.T.tobytes()
         print(f"HMD 6-DOF Tracking: {'ON' if self.rig.enable_hmd_tracking else 'LOCKED (Frozen Matrix)'}")
+
+    def toggle_seat_lock(self):
+        self.rig.seat_lock = not self.rig.seat_lock
+        if self.rig.seat_lock and self.has_valid_hmd:
+            self._seat_pos = self.hmd_mat[:3, 3].copy()
+            self._has_seat_pos = True
+        print(f"3-DOF Seat Position Lock: {'ON (Rotation Only)' if self.rig.seat_lock else 'OFF (Full 6-DOF)'}")
 
     def toggle_dash_lock(self):
         self.lock_dashboard = not self.lock_dashboard
@@ -414,14 +444,29 @@ class OpenVRBackend:
             )
             self._force_jbu = False
 
-        if self.rig.enable_hmd_tracking:
-            eff_hmd_mat = self.hmd_mat
-            eff_hmd_bytes = self.hmd_pose_bytes
-            eff_valid_hmd = self.has_valid_hmd
-        else:
+        if not self.rig.enable_hmd_tracking:
             eff_hmd_mat = self._locked_hmd_mat
             eff_hmd_bytes = self._locked_hmd_bytes
             eff_valid_hmd = False
+        elif self.rig.seat_lock:
+            eff_hmd_mat = self.effective_hmd_mat()
+            eff_hmd_bytes = eff_hmd_mat.T.tobytes()
+            eff_valid_hmd = self.has_valid_hmd
+        else:
+            eff_hmd_mat = self.hmd_mat
+            eff_hmd_bytes = self.hmd_pose_bytes
+            eff_valid_hmd = self.has_valid_hmd
+
+        if self.log_pose and (now - self._last_pose_log_t) >= 1.0:
+            self._last_pose_log_t = now
+            hp = self.hmd_mat[:3, 3]
+            h_pitch_deg = float(np.degrees(np.arcsin(np.clip(-self.hmd_mat[1, 2], -1.0, 1.0))))
+            sa = self.rig.screen_anchor
+            print(
+                f"[Pose] hmd=({hp[0]:+.3f},{hp[1]:+.3f},{hp[2]:+.3f}) hmd_pitch={h_pitch_deg:+.1f}d | "
+                f"anchor_y={sa[1]:+.3f} h_off={self.rig.screen_height_offset:+.3f} "
+                f"scr_pitch={np.degrees(self.rig.screen_pitch):+.1f}d seat_lock={self.rig.seat_lock}"
+            )
 
         state = self.rig.compute_render_state(dt, eff_hmd_mat, eff_valid_hmd)
 
@@ -526,10 +571,11 @@ class OpenVRBackend:
         swap_str = " [Swap]" if self.rig.swap_lr else ""
         scr_str = "ON" if self.rig.scroll_comp_enabled else "OFF"
         curve_str = f" | Curve:{self.rig.curve_angle_deg:.0f}°" if self.rig.curve_angle_deg >= 0.5 else ""
+        seat_str = " | [F5] 3DOF" if self.rig.seat_lock else ""
         dash_str = " | [F4] DashLock:ON" if self.lock_dashboard else ""
         return (
             f"VR Theater | [D] 3D: {'ON' if self.rig.stereo_enabled else '2D'} | "
-            f"{mode_name}{swap_str} | {zc_tag} | [V] ScrComp: {scr_str}{curve_str} | "
+            f"{mode_name}{swap_str} | {zc_tag} | [V] ScrComp: {scr_str}{curve_str}{seat_str} | "
             f"Relief: {self.rig.depth_strength:.2f}m | [M] Mirror: {mirror_name} | "
             f"Cap: {cap_fps:.0f}fps | Pad: {_format_pad_tag(self.rig)}{dash_str}"
         )
@@ -641,6 +687,9 @@ class DesktopAnaglyphBackend:
         self.has_valid_hmd = False
         self._gpu_cap_seen = False
 
+    def effective_hmd_mat(self):
+        return self.hmd_mat
+
     def _reallocate_screen(self, new_w, new_h):
         if self.screen_copier is not None:
             self.screen_copier.unregister()
@@ -675,6 +724,9 @@ class DesktopAnaglyphBackend:
         print(f"Click-through overlay: {msg}")
 
     def toggle_hmd_lock(self):
+        pass
+
+    def toggle_seat_lock(self):
         pass
 
     def toggle_dash_lock(self):
