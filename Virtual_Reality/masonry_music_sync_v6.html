@@ -1,0 +1,1836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Local Media Feed — Sound Sync</title>
+    <style>
+        html {
+            margin: 0;
+            background-color: #121212;
+            overflow-x: clip;
+            scrollbar-width: none;
+        }
+
+        html::-webkit-scrollbar,
+        body::-webkit-scrollbar {
+            display: none;
+            width: 0;
+            height: 0;
+        }
+
+        body {
+            margin: 0;
+            background-color: #121212;
+            color: #ffffff;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #controls {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.86);
+            padding: 14px;
+            border-radius: 10px;
+            border: 1px solid #333;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            width: 235px;
+            font-size: 13px;
+            backdrop-filter: blur(6px);
+            transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+        }
+
+        #controls.is-hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transform: translateX(-18px);
+        }
+
+        #hudToast {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.78);
+            color: #ddd;
+            padding: 7px 12px;
+            border-radius: 6px;
+            border: 1px solid #333;
+            font-size: 12px;
+            z-index: 1001;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+
+        button {
+            background: #1da1f2;
+            color: white;
+            border: none;
+            padding: 8px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 12px;
+        }
+
+        button:hover { opacity: 0.9; }
+
+        select {
+            background: #1e1e1e;
+            color: #fff;
+            border: 1px solid #444;
+            padding: 5px;
+            border-radius: 5px;
+        }
+
+        .btn-row {
+            display: flex;
+            gap: 5px;
+        }
+        .btn-row button { flex: 1; }
+
+        .meters {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            margin-top: 2px;
+        }
+        .meter-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            color: #aaa;
+        }
+        .meter-row span { width: 38px; }
+        .meter-track {
+            flex: 1;
+            height: 6px;
+            background: #222;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        /* GPU-only scaleX instead of layout-invalidating width */
+        .meter-fill {
+            height: 100%;
+            width: 100%;
+            transform-origin: left center;
+            transform: scaleX(0);
+            will-change: transform;
+        }
+
+        #feed {
+            width: 100%;
+            max-width: 100%;
+            margin-top: 100px;
+            padding-bottom: 100vh;
+            display: flex;
+            flex-direction: row;
+            gap: 8px;
+            align-items: flex-start;
+            will-change: transform;
+        }
+
+        #feed.beat-rgb {
+            filter: url(#svg-beat-rgb);
+        }
+
+        .feed-column {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .media-container {
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            width: 100%;
+        }
+
+        video, img {
+            width: 100%;
+            height: auto;
+            display: block;
+            background: #111;
+        }
+
+        .media-title {
+            border: 2px solid #FF00FF;
+            padding: 3px;
+            font-size: 14px;
+            color: #ccc;
+            text-align: center;
+            background: #FF00FF;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #shader-overlay {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 900;
+            mix-blend-mode: screen;
+        }
+
+        /* ==========================================
+           FUTURISTIC ANIMATED HUD OVERLAY (Key: U)
+           ========================================== */
+        #hud-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 910;
+            overflow: hidden;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            color: rgba(228, 220, 226, 0.82);
+            mix-blend-mode: screen;
+            transition: opacity 0.25s ease, visibility 0.25s ease;
+            --kick: 0;
+            --snare: 0;
+            --hat: 0;
+            --scroll-pct: 0%;
+        }
+
+        #hud-overlay.is-hidden {
+            opacity: 0;
+            visibility: hidden;
+        }
+
+        .hud-sweep {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 110px;
+            top: 0;
+            background: linear-gradient(
+                to bottom,
+                transparent 0%,
+                rgba(143, 230, 214, 0.04) 40%,
+                rgba(253, 221, 153, 0.08) 45%,
+                rgba(242, 82, 168, 0.04) 50%,
+                transparent 100%
+            );
+            animation: hudSweep 9s linear infinite;
+            will-change: transform;
+        }
+
+        @keyframes hudSweep {
+            0%   { transform: translateY(-130px); }
+            100% { transform: translateY(105vh); }
+        }
+
+        .hud-corner {
+            position: absolute;
+            width: 44px;
+            height: 44px;
+            border-color: rgba(248, 232, 240, 0.94);
+            border-style: solid;
+            border-width: 0;
+            opacity: calc(0.55 + var(--snare) * 0.45);
+            transition: border-color 80ms linear;
+        }
+        .hud-corner::after {
+            content: "";
+            position: absolute;
+            width: 5px;
+            height: 5px;
+            background: rgba(253, 221, 153, 0.65);
+            border-radius: 50%;
+            box-shadow: 0 0 8px rgba(253, 221, 153, 0.9);
+        }
+
+        .hud-tl {
+            top: 18px; left: 18px;
+            border-top-width: 1.5px; border-left-width: 1.5px;
+            transform: translate(calc(var(--kick) * -5px), calc(var(--kick) * -5px));
+        }
+        .hud-tl::after { top: -3px; left: -3px; }
+
+        .hud-tr {
+            top: 18px; right: 18px;
+            border-top-width: 1.5px; border-right-width: 1.5px;
+            transform: translate(calc(var(--kick) * 5px), calc(var(--kick) * -5px));
+        }
+        .hud-tr::after { top: -3px; right: -3px; }
+
+        .hud-bl {
+            bottom: 18px; left: 18px;
+            border-bottom-width: 1.5px; border-left-width: 1.5px;
+            transform: translate(calc(var(--kick) * -5px), calc(var(--kick) * 5px));
+        }
+        .hud-bl::after { bottom: -3px; left: -3px; }
+
+        .hud-br {
+            bottom: 18px; right: 18px;
+            border-bottom-width: 1.5px; border-right-width: 1.5px;
+            transform: translate(calc(var(--kick) * 5px), calc(var(--kick) * 5px));
+        }
+        .hud-br::after { bottom: -3px; right: -3px; }
+
+        .hud-top-rail {
+            position: absolute;
+            top: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            width: min(460px, 48vw);
+        }
+        .hud-top-label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 10px;
+            letter-spacing: 0.24em;
+            text-transform: uppercase;
+            color: rgba(253, 232, 224, 0.58);
+        }
+        .hud-dot {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: #8fe6d6;
+            box-shadow: 0 0 8px #8fe6d6;
+            animation: hudPulseDot 1.8s ease-in-out infinite;
+        }
+        .hud-dot.idle {
+            background: #f252a8;
+            box-shadow: 0 0 6px #f252a8;
+        }
+        @keyframes hudPulseDot {
+            0%, 100% { opacity: 0.45; transform: scale(0.85); }
+            50%      { opacity: 1;    transform: scale(1.2); }
+        }
+        .hud-ticks {
+            position: relative;
+            width: 100%;
+            height: 6px;
+            background: repeating-linear-gradient(
+                to right,
+                rgba(255, 255, 255, 0.42) 0px,
+                rgba(255, 255, 255, 0.42) 1px,
+                transparent 1px,
+                transparent 12px
+            );
+            mask-image: linear-gradient(to right, transparent, black 18%, black 82%, transparent);
+            -webkit-mask-image: linear-gradient(to right, transparent, black 18%, black 82%, transparent);
+        }
+        .hud-ticks::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 50%;
+            width: 28px;
+            height: 2px;
+            transform: translateX(-50%);
+            background: linear-gradient(90deg, transparent, #fddd99, transparent);
+            box-shadow: 0 0 10px rgba(253, 221, 153, 0.8);
+            opacity: calc(0.45 + var(--kick) * 0.55);
+        }
+
+        .hud-telemetry {
+            position: absolute;
+            top: 30px;
+            right: 32px;
+            text-align: right;
+            font-size: 10px;
+            line-height: 1.55;
+            letter-spacing: 0.14em;
+            color: rgba(248, 240, 248, 0.65);
+            text-shadow: 0 0 10px rgba(143, 230, 214, 0.25);
+        }
+        .hud-telemetry b {
+            color: rgba(253, 226, 178, 0.85);
+            font-weight: 650;
+        }
+
+        .hud-harmonics {
+            position: absolute;
+            left: 22px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            gap: 6px;
+            align-items: flex-end;
+            height: 110px;
+            opacity: 0.99;
+        }
+        .hud-hbar-col {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+            height: 100%;
+            justify-content: flex-end;
+        }
+        .hud-hbar-track {
+            position: relative;
+            width: 2px;
+            height: 88px;
+            background: rgba(255, 255, 255, 0.12);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+        .hud-hbar-fill {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 100%;
+            transform-origin: bottom;
+            border-radius: 2px;
+            will-change: transform;
+        }
+        #hudBarK {
+            background: linear-gradient(to top, #f252a8, #fddd99);
+            box-shadow: 0 0 6px #f252a8;
+            transform: scaleY(min(1, var(--kick)));
+        }
+        #hudBarS {
+            background: linear-gradient(to top, #ff9f95, #fff0dc);
+            box-shadow: 0 0 6px #fddd99;
+            transform: scaleY(min(1, var(--snare)));
+        }
+        #hudBarH {
+            background: linear-gradient(to top, #8fe6d6, #c48cf2);
+            box-shadow: 0 0 6px #8fe6d6;
+            transform: scaleY(min(1, var(--hat)));
+        }
+        .hud-hbar-col span {
+            font-size: 8px;
+            letter-spacing: 0.12em;
+            color: rgba(255, 255, 255, 0.42);
+        }
+
+        .hud-scroll-rail {
+            position: absolute;
+            right: 22px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 14px;
+            height: 36vh;
+            min-height: 180px;
+            border-right: 1px solid rgba(255, 255, 255, 0.16);
+            background: repeating-linear-gradient(
+                to bottom,
+                rgba(255, 255, 255, 0.36) 0px,
+                rgba(255, 255, 255, 0.36) 1px,
+                transparent 1px,
+                transparent 16px
+            );
+            mask-image: linear-gradient(to bottom, transparent, black 20%, black 90%, transparent);
+            -webkit-mask-image: linear-gradient(to bottom, transparent, black 20%, black 90%, transparent);
+        }
+        .hud-scroll-pip {
+            position: absolute;
+            right: 0;
+            top: var(--scroll-pct);
+            width: 12px;
+            height: 2px;
+            background: #8fe6d6;
+            box-shadow: 0 0 10px rgba(143, 230, 214, 0.9), 0 0 4px #fddd99;
+            transform: translateY(-50%);
+        }
+        .hud-scroll-pct {
+            position: absolute;
+            right: 22px;
+            top: calc(50% + 18vh + 14px);
+            font-size: 9px;
+            letter-spacing: 0.16em;
+            color: rgba(143, 230, 214, 0.6);
+        }
+
+        .hud-reticle {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: min(56vmin, 480px);
+            height: min(56vmin, 480px);
+            transform: translate(-50%, -50%) scale(calc(1 + var(--kick) * 0.065));
+            opacity: calc(0.28 + var(--kick) * 0.26 + var(--hat) * 0.22);
+            will-change: transform, opacity;
+        }
+        .hud-ring-cw {
+            transform-origin: 100px 100px;
+            animation: hudSpinCW 38s linear infinite;
+        }
+        .hud-ring-ccw {
+            transform-origin: 100px 100px;
+            animation: hudSpinCCW 26s linear infinite;
+        }
+        @keyframes hudSpinCW  { to { transform: rotate(360deg); } }
+        @keyframes hudSpinCCW { to { transform: rotate(-360deg); } }
+
+        .hud-keys {
+            position: absolute;
+            bottom: 24px;
+            left: 32px;
+            font-size: 10px;
+            letter-spacing: 0.2em;
+            color: rgba(255, 255, 255, 0.76);
+        }
+        .hud-keys kbd {
+            display: inline-block;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 3px;
+            padding: 1px 4px;
+            color: rgba(253, 221, 153, 0.72);
+            margin-right: 3px;
+        }
+        .hud-sig {
+            position: absolute;
+            bottom: 24px;
+            right: 32px;
+            font-size: 11px;
+            letter-spacing: 0.22em;
+            color: rgba(242, 82, 168, 0.75);
+        }
+    </style>
+</head>
+<body>
+
+    <svg style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;" aria-hidden="true">
+        <defs>
+            <filter id="svg-beat-rgb" x="-5%" y="0%" width="110%" height="100%" color-interpolation-filters="sRGB">
+                <feColorMatrix in="SourceGraphic" type="matrix"
+                    values="1 0 0 0 0   0 0 0 0 0   0 0 0 0 0   0 0 0 1 0" result="r_only"/>
+                <feOffset id="beat-rgb-r" in="r_only" dx="0" dy="0" result="r_shift"/>
+                <feColorMatrix in="SourceGraphic" type="matrix"
+                    values="0 0 0 0 0   0 1 0 0 0   0 0 1 0 0   0 0 0 1 0" result="gb_only"/>
+                <feOffset id="beat-rgb-gb" in="gb_only" dx="0" dy="0" result="gb_shift"/>
+                <feComposite in="r_shift" in2="gb_shift" operator="arithmetic" k1="0" k2="1" k3="1" k4="0"/>
+            </filter>
+        </defs>
+    </svg>
+
+    <canvas id="shader-overlay"></canvas>
+
+    <!-- Futuristic Animated HUD Overlay -->
+    <div id="hud-overlay" aria-hidden="true">
+        <div class="hud-sweep"></div>
+
+        <div class="hud-corner hud-tl"></div>
+        <div class="hud-corner hud-tr"></div>
+        <div class="hud-corner hud-bl"></div>
+        <div class="hud-corner hud-br"></div>
+
+        <div class="hud-top-rail">
+            <div class="hud-top-label">
+                <span id="hudStatusDot" class="hud-dot idle"></span>
+                <span id="hudStatusText">OPTICAL FEED // STANDBY</span>
+            </div>
+            <div class="hud-ticks"></div>
+        </div>
+
+        <div class="hud-telemetry">
+            <div>FPS <b id="hudFps">--</b> &nbsp; ZOOM <b id="hudZoom">1.00x</b></div>
+            <div>NODES <b id="hudNodes">0</b> &nbsp; TIME <b id="hudClock">00:00</b></div>
+        </div>
+
+        <div class="hud-harmonics">
+            <div class="hud-hbar-col"><div class="hud-hbar-track"><div id="hudBarK" class="hud-hbar-fill"></div></div><span>K</span></div>
+            <div class="hud-hbar-col"><div class="hud-hbar-track"><div id="hudBarS" class="hud-hbar-fill"></div></div><span>S</span></div>
+            <div class="hud-hbar-col"><div class="hud-hbar-track"><div id="hudBarH" class="hud-hbar-fill"></div></div><span>H</span></div>
+        </div>
+
+        <div class="hud-scroll-rail"><div class="hud-scroll-pip"></div></div>
+        <div id="hudScrollPct" class="hud-scroll-pct">00%</div>
+
+        <svg class="hud-reticle" viewBox="0 0 200 200" fill="none">
+            <defs>
+                <linearGradient id="hudGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#f252a8"/>
+                    <stop offset="50%" stop-color="#fddd99"/>
+                    <stop offset="100%" stop-color="#8fe6d6"/>
+                </linearGradient>
+            </defs>
+            <circle class="hud-ring-cw" cx="100" cy="100" r="91"
+                stroke="url(#hudGrad)" stroke-width="0.6" stroke-dasharray="44 16 10 22 72 28"/>
+            <circle class="hud-ring-ccw" cx="100" cy="100" r="81"
+                stroke="#f8eef6" stroke-width="0.9" stroke-dasharray="1.5 11.2"/>
+            <line x1="100" y1="2"   x2="100" y2="13"  stroke="#fddd99" stroke-width="0.8"/>
+            <line x1="100" y1="187" x2="100" y2="198" stroke="#fddd99" stroke-width="0.8"/>
+            <line x1="2"   y1="100" x2="13"  y2="100" stroke="#8fe6d6" stroke-width="0.8"/>
+            <line x1="187" y1="100" x2="198" y2="100" stroke="#8fe6d6" stroke-width="0.8"/>
+        </svg>
+
+        <div class="hud-keys"><kbd>H</kbd>PANEL &nbsp;&middot;&nbsp; <kbd>U</kbd>HUD</div>
+        <div class="hud-sig">SPEC-GL2 // 2048</div>
+    </div>
+    <div id="hudToast">Panel hidden — press <b>H</b> to show</div>
+
+    <div id="controls">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+            <span style="font-weight:bold;color:#ccc;font-size:12px;">Controls</span>
+            <button id="hidePanelBtn" style="padding:3px 7px;font-size:11px;background:#333;color:#ddd;" title="Press H to toggle">Hide [H]</button>
+        </div>
+
+        <button id="toggleScrollBtn">Start Auto-Scroll</button>
+        <button id="rescanBtn" style="background-color: #28a745;">Rescan Folders</button>
+        <label for="speedSlider">Scroll Speed: <span id="speedValue">0.30</span>x</label>
+        <input type="range" id="speedSlider" min="0.05" max="10" step="0.05" value="0.3">
+
+        <hr style="width:100%;border:0;border-top:1px solid #333;margin:4px 0;">
+
+        <div style="font-weight:bold;color:#1da1f2;">Sound Sync Source</div>
+        <button id="sysAudioBtn" style="background:#7b2cbf;">Capture System Audio</button>
+        <div class="btn-row">
+            <button id="micAudioBtn" style="background:#3a506b;">StereoMix/Mic</button>
+            <button id="pyAudioBtn" style="background:#d97706;">Python WASAPI</button>
+        </div>
+        <button id="stopAudioBtn" style="background:#444;display:none;">Disconnect Audio</button>
+        <div id="audioStatus" style="font-size:11px;color:#999;">Audio: Disconnected</div>
+
+        <div class="meters">
+            <div class="meter-row"><span>Kick</span><div class="meter-track"><div id="mKick" class="meter-fill" style="background:#ff2a6d;"></div></div></div>
+            <div class="meter-row"><span>Snare</span><div class="meter-track"><div id="mSnare" class="meter-fill" style="background:#f9c80e;"></div></div></div>
+            <div class="meter-row"><span>HiHat</span><div class="meter-track"><div id="mHat" class="meter-fill" style="background:#05d9e8;"></div></div></div>
+        </div>
+
+        <label for="shaderModeSelect">Shader Overlay:</label>
+        <select id="shaderModeSelect">
+            <option value="1" selected>Iridescent Halo + Spectrum</option>
+            <option value="2">Divine Halo Corona + Rays</option>
+            <option value="3">Minimal Flash Only</option>
+            <option value="0">Off (Zoom Only)</option>
+        </select>
+
+        <!-- Preset Dropdown (controls Kick Zoom, Flash Intensity, Sensitivity only) -->
+        <label for="presetSelect">Sync Preset:</label>
+        <select id="presetSelect">
+            <option value="subtle">Subtle / Ambient</option>
+            <option value="gentle">Gentle Flash</option>
+            <option value="balanced" selected>Balanced</option>
+            <option value="punchy">Punchy / Psytrance</option>
+            <option value="intense">Intense / Club</option>
+            <option value="overdrive">Overdrive / Max</option>
+            <option value="suno_v6">SUNO_v6</option>
+            <option value="custom">Custom</option>
+        </select>
+
+        <label for="zoomSlider">Kick Zoom: <span id="zoomVal">0.11</span></label>
+        <input type="range" id="zoomSlider" min="0" max="0.30" step="0.01" value="0.11">
+
+        <label for="flashSlider">Flash Intensity: <span id="flashVal">0.85</span></label>
+        <input type="range" id="flashSlider" min="0" max="1.6" step="0.05" value="0.85">
+
+        <label for="sensSlider">Sensitivity: <span id="sensVal">1.30</span></label>
+        <input type="range" id="sensSlider" min="0.4" max="3.0" step="0.05" value="1.30">
+
+        <hr style="width:100%;border:0;border-top:1px solid #333;margin:2px 0;">
+
+        <label style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="rgbSplitCheck"> RGB Split on Hit (SVG)
+        </label>
+        <label for="rgbSplitSlider">RGB Split Amount: <span id="rgbSplitVal">0.65</span></label>
+        <input type="range" id="rgbSplitSlider" min="0" max="2.50" step="0.05" value="0.65">
+
+        <label style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="hudCheck" checked> Futuristic HUD [U]
+        </label>
+    </div>
+
+    <div id="feed"></div>
+
+    <script>
+        // ==========================================
+        // PANEL HIDE/SHOW TOGGLE (Key: H)
+        // ==========================================
+        const controlsEl = document.getElementById('controls');
+        const hidePanelBtn = document.getElementById('hidePanelBtn');
+        const hudToast = document.getElementById('hudToast');
+        let toastTimer = null;
+
+        function toggleControlsPanel(forceHide) {
+            const willHide = (typeof forceHide === 'boolean')
+                ? forceHide
+                : !controlsEl.classList.contains('is-hidden');
+
+            controlsEl.classList.toggle('is-hidden', willHide);
+
+            if (willHide) {
+                if (document.activeElement && controlsEl.contains(document.activeElement)) {
+                    document.activeElement.blur();
+                }
+                hudToast.style.opacity = '1';
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => { hudToast.style.opacity = '0'; }, 1800);
+            } else {
+                clearTimeout(toastTimer);
+                hudToast.style.opacity = '0';
+            }
+        }
+
+        hidePanelBtn.addEventListener('click', () => toggleControlsPanel(true));
+
+        // ==========================================
+        // FUTURISTIC HUD STATE & TOGGLE (Key: U)
+        // ==========================================
+        const hudOverlay = document.getElementById('hud-overlay');
+        const hudCheck = document.getElementById('hudCheck');
+        const hudFpsEl = document.getElementById('hudFps');
+        const hudZoomEl = document.getElementById('hudZoom');
+        const hudNodesEl = document.getElementById('hudNodes');
+        const hudClockEl = document.getElementById('hudClock');
+        const hudScrollPctEl = document.getElementById('hudScrollPct');
+        const hudStatusDot = document.getElementById('hudStatusDot');
+        const hudStatusText = document.getElementById('hudStatusText');
+
+        const hudMeta = {
+            enabled: true,
+            startMs: performance.now(),
+            lastTextMs: 0,
+            fpsSmooth: 60
+        };
+
+        function setHudEnabled(on) {
+            hudMeta.enabled = on;
+            hudOverlay.classList.toggle('is-hidden', !on);
+            if (hudCheck) hudCheck.checked = on;
+        }
+
+        if (hudCheck) {
+            hudCheck.addEventListener('change', (e) => setHudEnabled(e.target.checked));
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+            const tag = e.target?.tagName;
+            if (tag === 'TEXTAREA' || (tag === 'INPUT' && (e.target.type === 'text' || e.target.type === 'search'))) return;
+            if (e.key === 'u' || e.key === 'U') {
+                e.preventDefault();
+                setHudEnabled(!hudMeta.enabled);
+            } else if (e.key === 'h' || e.key === 'H') {
+                e.preventDefault();
+                toggleControlsPanel();
+            }
+        });
+
+        // ==========================================
+        // 0. SOUND SYNC + PRESETS + WEBGL2 SHADER OVERLAY
+        // ==========================================
+        const feedEl = document.getElementById('feed');
+        const overlayCanvas = document.getElementById('shader-overlay');
+        const audioStatusEl = document.getElementById('audioStatus');
+        const stopAudioBtn = document.getElementById('stopAudioBtn');
+        const mKick = document.getElementById('mKick');
+        const mSnare = document.getElementById('mSnare');
+        const mHat = document.getElementById('mHat');
+        const rgbSplitR = document.getElementById('beat-rgb-r');
+        const rgbSplitGb = document.getElementById('beat-rgb-gb');
+
+        const presetSelect = document.getElementById('presetSelect');
+        const zoomSlider = document.getElementById('zoomSlider');
+        const flashSlider = document.getElementById('flashSlider');
+        const sensSlider = document.getElementById('sensSlider');
+        const zoomValEl = document.getElementById('zoomVal');
+        const flashValEl = document.getElementById('flashVal');
+        const sensValEl = document.getElementById('sensVal');
+        const rgbSplitCheck = document.getElementById('rgbSplitCheck');
+        const rgbSplitSlider = document.getElementById('rgbSplitSlider');
+        const rgbSplitValEl = document.getElementById('rgbSplitVal');
+
+        // Presets control Kick Zoom, Flash Intensity, and Sensitivity only
+        const SYNC_PRESETS = {
+            subtle:    { zoomAmount: 0.02, flashGain: 0.30, sensitivity: 1.10 },
+            gentle:    { zoomAmount: 0.03, flashGain: 0.55, sensitivity: 3.00 },
+            balanced:  { zoomAmount: 0.11, flashGain: 0.85, sensitivity: 1.30 },
+            punchy:    { zoomAmount: 0.14, flashGain: 1.00, sensitivity: 1.85 },
+            intense:   { zoomAmount: 0.22, flashGain: 1.35, sensitivity: 2.40 },
+            overdrive: { zoomAmount: 0.30, flashGain: 1.60, sensitivity: 3.00 },
+            suno_v6:   { zoomAmount: 0.17, flashGain: 1.30, sensitivity: 3.00 }
+        };
+
+        const syncCfg = {
+            shaderMode: 1,
+            zoomAmount: 0.11,
+            flashGain: 0.85,
+            sensitivity: 1.30,
+            rgbSplit: false,
+            rgbSplitAmount: 0.65
+        };
+
+        function applyPreset(key) {
+            const p = SYNC_PRESETS[key];
+            if (!p) return;
+
+            syncCfg.zoomAmount = p.zoomAmount;
+            syncCfg.flashGain = p.flashGain;
+            syncCfg.sensitivity = p.sensitivity;
+
+            zoomSlider.value = p.zoomAmount;
+            flashSlider.value = p.flashGain;
+            sensSlider.value = p.sensitivity;
+
+            zoomValEl.innerText = p.zoomAmount.toFixed(2);
+            flashValEl.innerText = p.flashGain.toFixed(2);
+            sensValEl.innerText = p.sensitivity.toFixed(2);
+
+            presetSelect.value = key;
+        }
+
+        function syncPresetDropdownFromValues() {
+            const eps = 0.001;
+            const match = Object.keys(SYNC_PRESETS).find(key => {
+                const p = SYNC_PRESETS[key];
+                return Math.abs(p.zoomAmount - syncCfg.zoomAmount) < eps
+                    && Math.abs(p.flashGain - syncCfg.flashGain) < eps
+                    && Math.abs(p.sensitivity - syncCfg.sensitivity) < eps;
+            });
+            presetSelect.value = match || 'custom';
+        }
+
+        function updateRgbSplitFilter() {
+            const active = syncCfg.rgbSplit && syncCfg.rgbSplitAmount > 0;
+            feedEl.classList.toggle('beat-rgb', active);
+            if (!active) {
+                rgbSplitR.setAttribute('dx', '0');
+                rgbSplitGb.setAttribute('dx', '0');
+            }
+        }
+
+        // Sync initial UI and engine state
+        applyPreset('balanced');
+        updateRgbSplitFilter();
+
+        // Feed counters & cached layout metrics (prevents querySelectorAll & layout thrashing)
+        let isLoadingChunk = false;
+        let columns = [];
+        let colTopPads = [];
+        let liveNodeCount = 0;
+        let totalItemsAdded = 0;
+        let endOfFeedTarget = null;
+        let feedGeneration = 0;
+        let currentFeedScale = 1.0;
+
+        const layoutCache = {
+            feedOffsetTop: 100,
+            scrollHeight: 1000,
+            lastMeasureMs: 0,
+            dirty: true
+        };
+
+        function refreshLayoutCache(now) {
+            if (layoutCache.dirty || now - layoutCache.lastMeasureMs > 250) {
+                layoutCache.feedOffsetTop = feedEl.offsetTop;
+                layoutCache.scrollHeight = document.documentElement.scrollHeight;
+                layoutCache.lastMeasureMs = now;
+                layoutCache.dirty = false;
+            }
+        }
+
+        const gl = overlayCanvas.getContext('webgl2', { alpha: false, antialias: false });
+        let glReady = false;
+        let glProg = null;
+        let glLoc = {};
+        let fftTex = null;
+        const TEX_W = 256;
+        const fftTexData = new Uint8Array(TEX_W * 2);
+
+        if (gl) {
+            const vsSrc = `#version 300 es
+                in vec2 a_pos;
+                out vec2 v_uv;
+                void main() {
+                    v_uv = a_pos * 0.5 + 0.5;
+                    gl_Position = vec4(a_pos, 0.0, 1.0);
+                }
+            `;
+
+            const fsSrc = `#version 300 es
+                precision highp float;
+                in vec2 v_uv;
+                uniform sampler2D u_fftTex;
+                uniform vec2 u_res;
+                uniform float u_time;
+                uniform float u_bass;
+                uniform float u_snare;
+                uniform float u_hihat;
+                uniform float u_flashGain;
+                uniform int u_mode;
+                out vec4 outColor;
+
+                vec3 divinePalette(float t) {
+                    t = clamp(t, 0.0, 1.0);
+                    vec3 c0 = vec3(0.95, 0.32, 0.66);
+                    vec3 c1 = vec3(0.99, 0.62, 0.58);
+                    vec3 c2 = vec3(0.99, 0.87, 0.60);
+                    vec3 c3 = vec3(0.56, 0.90, 0.84);
+                    vec3 c4 = vec3(0.58, 0.69, 0.97);
+                    vec3 c5 = vec3(0.77, 0.55, 0.95);
+
+                    float x = t * 5.0;
+                    vec3 col = mix(c0, c1, smoothstep(0.0, 1.0, x));
+                    col = mix(col, c2, smoothstep(1.0, 2.0, x));
+                    col = mix(col, c3, smoothstep(2.0, 3.0, x));
+                    col = mix(col, c4, smoothstep(3.0, 4.0, x));
+                    col = mix(col, c5, smoothstep(4.0, 5.0, x));
+                    return mix(col, vec3(0.98, 0.22, 0.22), 0.10);
+                }
+
+                float haloRays(float ang, float t) {
+                    float r1 = 0.5 + 0.5 * sin(ang * 12.0 + t * 0.25);
+                    float r2 = 0.5 + 0.5 * sin(ang * 23.0 - t * 0.18 + 1.7);
+                    float r3 = 0.5 + 0.5 * sin(ang * 37.0 + t * 0.11 + 3.4);
+                    float rays = r1 * 0.48 + r2 * 0.34 + r3 * 0.18;
+                    return 0.60 + 0.40 * pow(rays, 1.35);
+                }
+
+                vec3 iridescentHalo(float r, float ringR, float spread, float ang, float time, float shimmer, float intensity) {
+                    float d = r - ringR;
+
+                    float innerEdge = smoothstep(-spread * 0.28, 0.0, d);
+                    float env = (d < 0.0)
+                        ? innerEdge * exp(-pow(d / (spread * 0.30), 2.0))
+                        : exp(-pow(max(0.0, d) / (spread * 0.90), 1.65));
+
+                    float innerGlow = exp(-pow(d / (spread * 0.26), 2.0));
+                    vec3 unityCore = vec3(1.0, 0.94, 0.90) * innerGlow * 0.40;
+
+                    float t = clamp((d + spread * 0.18) / (spread * 1.45), 0.0, 1.0);
+                    t = clamp(t + sin(ang * 2.0 + time * 0.35) * 0.04 + shimmer * 0.05, 0.0, 1.0);
+
+                    vec3 prism = divinePalette(t);
+                    float rays = haloRays(ang, time);
+
+                    return (prism * env * 0.85 + unityCore) * rays * intensity;
+                }
+
+                void main() {
+                    if (u_mode == 0) {
+                        outColor = vec4(0.0, 0.0, 0.0, 1.0);
+                        return;
+                    }
+
+                    float aspect = u_res.x / max(u_res.y, 1.0);
+                    vec2 p = (v_uv - 0.5) * vec2(aspect, 1.0);
+                    float r = length(p);
+                    float ang = atan(p.y, p.x);
+
+                    float spec = texture(u_fftTex, vec2(clamp(v_uv.x, 0.0, 1.0), 0.25)).r;
+                    float wave = texture(u_fftTex, vec2(clamp(v_uv.x, 0.0, 1.0), 0.75)).r - 0.5;
+
+                    float symU = 0.5 - 0.5 * cos(ang * 2.0);
+                    float symSpec = texture(u_fftTex, vec2(0.12 + symU * 0.65, 0.25)).r;
+
+                    vec3 col = vec3(0.0);
+
+                    float snareFlash = u_snare * u_flashGain;
+                    float radialFalloff = smoothstep(1.15, 0.05, r);
+                    col += vec3(1.0, 0.94, 0.88) * (snareFlash * (0.24 + 0.22 * radialFalloff));
+
+                    float edgeMask = smoothstep(0.28, 0.95, r);
+                    float scan = 0.5 + 0.5 * sin(v_uv.y * u_res.y * 0.50 + u_time * 28.0);
+                    vec3 hatCol = mix(vec3(0.68, 0.86, 0.98), vec3(0.92, 0.78, 0.98), 0.5 + 0.5 * sin(ang + u_time * 0.5));
+                    col += hatCol * (u_hihat * u_flashGain * edgeMask * (0.18 + 0.20 * scan));
+
+                    if (u_mode == 1) {
+                        float ringR = 0.16 + (1.0 - clamp(u_bass, 0.0, 1.0)) * 0.42;
+                        float spread = 0.11 + u_bass * 0.09;
+                        col += iridescentHalo(r, ringR, spread, ang, u_time, symSpec, clamp(u_bass, 0.0, 1.3) * 0.58 * u_flashGain);
+
+                        float barH = spec * 0.13 * (0.5 + u_bass * 0.8);
+                        float barGlow = smoothstep(barH + 0.025, 0.0, v_uv.y);
+                        col += divinePalette(v_uv.x) * barGlow * 0.34;
+
+                        float waveDist = abs(v_uv.y - (0.045 + wave * 0.08));
+                        col += vec3(0.98, 0.94, 0.96) * exp(-waveDist * 180.0) * 0.26;
+                    } else if (u_mode == 2) {
+                        float waveR = 0.26 + symSpec * 0.07 + u_bass * 0.09;
+                        float spread = 0.13 + u_bass * 0.07;
+                        col += iridescentHalo(r, waveR, spread, ang, u_time, symSpec, (0.28 + u_bass * 0.60) * u_flashGain);
+
+                        col += iridescentHalo(
+                            r,
+                            waveR + spread * 1.15,
+                            spread * 1.30,
+                            -ang,
+                            u_time * 0.65,
+                            symSpec * 0.5,
+                            (0.08 + u_bass * 0.22 + u_hihat * 0.16) * u_flashGain
+                        );
+
+                        col += vec3(1.0, 0.93, 0.90) * (pow(clamp(snareFlash, 0.0, 1.5), 1.6) * 0.20);
+                    }
+
+                    col += vec3(0.88, 0.42, 0.64) * (u_bass * edgeMask * 0.13 * u_flashGain);
+
+                    outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+                }
+            `;
+
+            function compileShader(type, src) {
+                const s = gl.createShader(type);
+                gl.shaderSource(s, src);
+                gl.compileShader(s);
+                if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+                    console.error('Shader error:', gl.getShaderInfoLog(s));
+                    return null;
+                }
+                return s;
+            }
+
+            const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+            const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+            if (vs && fs) {
+                glProg = gl.createProgram();
+                gl.attachShader(glProg, vs);
+                gl.attachShader(glProg, fs);
+                gl.linkProgram(glProg);
+                if (gl.getProgramParameter(glProg, gl.LINK_STATUS)) {
+                    gl.useProgram(glProg);
+                    const buf = gl.createBuffer();
+                    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+                    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+                    const aPos = gl.getAttribLocation(glProg, 'a_pos');
+                    gl.enableVertexAttribArray(aPos);
+                    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+                    ['u_fftTex', 'u_res', 'u_time', 'u_bass', 'u_snare', 'u_hihat', 'u_flashGain', 'u_mode']
+                        .forEach(n => glLoc[n] = gl.getUniformLocation(glProg, n));
+
+                    fftTex = gl.createTexture();
+                    gl.bindTexture(gl.TEXTURE_2D, fftTex);
+                    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+                    fftTexData.fill(0);
+                    fftTexData.fill(128, TEX_W, TEX_W * 2);
+                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, TEX_W, 2, 0, gl.RED, gl.UNSIGNED_BYTE, fftTexData);
+
+                    glReady = true;
+                }
+            }
+        }
+
+        function resizeOverlay() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+            const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+            const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+            if (overlayCanvas.width !== w || overlayCanvas.height !== h) {
+                overlayCanvas.width = w;
+                overlayCanvas.height = h;
+            }
+            layoutCache.dirty = true;
+        }
+        window.addEventListener('resize', resizeOverlay);
+        resizeOverlay();
+
+        let audioCtx = null;
+        let analyser = null;
+        let mediaStream = null;
+        let freqBuf = null;
+        let timeBuf = null;
+        let pyEventSource = null;
+        let pyAudioPacket = null;
+        let pyLastPacketAt = 0;
+
+        function stopAllAudio() {
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(t => t.stop());
+                mediaStream = null;
+            }
+            if (audioCtx) {
+                audioCtx.close().catch(() => {});
+                audioCtx = null;
+            }
+            analyser = null;
+            if (pyEventSource) {
+                pyEventSource.close();
+                pyEventSource = null;
+            }
+            pyAudioPacket = null;
+            stopAudioBtn.style.display = 'none';
+            audioStatusEl.innerText = 'Audio: Disconnected';
+            audioStatusEl.style.color = '#999';
+        }
+
+        function setupWebAudioStream(stream, label) {
+            stopAllAudio();
+            mediaStream = stream;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const source = audioCtx.createMediaStreamSource(stream);
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 2048;
+            analyser.smoothingTimeConstant = 0.15;
+            analyser.minDecibels = -85;
+            analyser.maxDecibels = -3;
+            source.connect(analyser);
+
+            freqBuf = new Uint8Array(analyser.frequencyBinCount);
+            timeBuf = new Uint8Array(analyser.fftSize);
+
+            const audioTrack = stream.getAudioTracks()[0];
+            audioTrack.addEventListener('ended', stopAllAudio);
+
+            stopAudioBtn.style.display = 'block';
+            audioStatusEl.innerText = `Audio: ${label} (${audioCtx.sampleRate} Hz)`;
+            audioStatusEl.style.color = '#4ade80';
+        }
+
+        document.getElementById('sysAudioBtn').addEventListener('click', async () => {
+            if (!navigator.mediaDevices?.getDisplayMedia) {
+                alert('getDisplayMedia requires http://localhost (or https) in Chrome/Edge.');
+                return;
+            }
+            try {
+                const stream = await navigator.mediaDevices.getDisplayMedia({
+                    video: { width: { ideal: 1 }, height: { ideal: 1 }, frameRate: { ideal: 1 } },
+                    audio: {
+                        echoCancellation: false,
+                        noiseSuppression: false,
+                        autoGainControl: false,
+                        suppressLocalAudioPlayback: false
+                    },
+                    systemAudio: 'include',
+                    monitorTypeSurfaces: 'include'
+                });
+                if (stream.getAudioTracks().length === 0) {
+                    stream.getTracks().forEach(t => t.stop());
+                    alert('No audio track received! Pick "Entire Screen" and tick "Also share system audio".');
+                    return;
+                }
+                setupWebAudioStream(stream, 'System Audio');
+            } catch (err) {
+                console.warn('System audio capture cancelled/failed:', err);
+            }
+        });
+
+        document.getElementById('micAudioBtn').addEventListener('click', async () => {
+            if (!navigator.mediaDevices?.getUserMedia) {
+                alert('getUserMedia requires http://localhost or https.');
+                return;
+            }
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: false,
+                        noiseSuppression: false,
+                        autoGainControl: false
+                    }
+                });
+                setupWebAudioStream(stream, 'StereoMix / Mic');
+            } catch (err) {
+                alert('Mic/StereoMix access failed: ' + err.message);
+            }
+        });
+
+        document.getElementById('pyAudioBtn').addEventListener('click', () => {
+            stopAllAudio();
+            const sseUrl = 'http://127.0.0.1:8765/audio-stream';
+            pyEventSource = new EventSource(sseUrl);
+            stopAudioBtn.style.display = 'block';
+            audioStatusEl.innerText = 'Audio: Connecting Python WASAPI...';
+            audioStatusEl.style.color = '#facc15';
+
+            pyEventSource.onopen = () => {
+                audioStatusEl.innerText = 'Audio: Python WASAPI Loopback';
+                audioStatusEl.style.color = '#4ade80';
+            };
+            pyEventSource.onmessage = (e) => {
+                try {
+                    pyAudioPacket = JSON.parse(e.data);
+                    pyLastPacketAt = performance.now();
+                } catch {}
+            };
+            pyEventSource.onerror = () => {
+                audioStatusEl.innerText = 'Audio: Python bridge unreachable (:8765)';
+                audioStatusEl.style.color = '#f87171';
+            };
+        });
+
+        stopAudioBtn.addEventListener('click', stopAllAudio);
+
+        const beatState = {
+            peakKick: 0.25,
+            shortSub: 0, longSub: 0.05,
+            shortPunch: 0, longPunch: 0.05,
+            avgSnare: 0.08, avgHat: 0.06,
+            shortSnare: 0, shortHat: 0,
+            kickPulse: 0, snarePulse: 0, hihatPulse: 0,
+            lastFrame: performance.now()
+        };
+
+        function bandPower(data, sampleRate, hzMin, hzMax, gamma = 1.0) {
+            const nyquist = sampleRate * 0.5;
+            const binHz = nyquist / data.length;
+            const i0 = Math.max(0, Math.floor(hzMin / binHz));
+            const i1 = Math.min(data.length - 1, Math.ceil(hzMax / binHz));
+            let sum = 0;
+            let peak = 0;
+            const count = Math.max(1, i1 - i0 + 1);
+            for (let i = i0; i <= i1; i++) {
+                const v = data[i] / 255.0;
+                const p = (gamma === 1.0) ? v : Math.pow(v, gamma);
+                sum += p;
+                if (p > peak) peak = p;
+            }
+            return (sum / count) * 0.40 + peak * 0.60;
+        }
+
+        function soundSyncLoop(now) {
+            const dt = Math.min(0.05, Math.max(0.001, (now - beatState.lastFrame) * 0.001));
+            beatState.lastFrame = now;
+
+            // Pure READ pass BEFORE any style writes (prevents forced synchronous layout)
+            refreshLayoutCache(now);
+            const scrollY = window.scrollY;
+            const innerH = window.innerHeight;
+            const feedTop = layoutCache.feedOffsetTop;
+            const docScrollH = layoutCache.scrollHeight;
+
+            let kickSub = 0, kickPunch = 0, snare = 0, hihat = 0;
+            let hasSignal = false;
+
+            if (analyser && freqBuf && timeBuf) {
+                analyser.getByteFrequencyData(freqBuf);
+                analyser.getByteTimeDomainData(timeBuf);
+                const sr = audioCtx.sampleRate;
+
+                kickSub   = bandPower(freqBuf, sr, 36, 92, 2.4);
+                kickPunch = bandPower(freqBuf, sr, 92, 165, 2.4);
+                snare = bandPower(freqBuf, sr, 180, 360, 1.2) * 0.42 + bandPower(freqBuf, sr, 1600, 3800, 1.2) * 0.58;
+                hihat = bandPower(freqBuf, sr, 6000, 14500, 1.1);
+                hasSignal = true;
+
+                for (let x = 0; x < TEX_W; x++) {
+                    const u = x / (TEX_W - 1);
+                    const binIdx = Math.min(freqBuf.length - 1, Math.floor(Math.pow(u, 1.8) * (freqBuf.length * 0.65)));
+                    fftTexData[x] = Math.round(fftTexData[x] * 0.35 + freqBuf[binIdx] * 0.65);
+                    const tIdx = Math.min(timeBuf.length - 1, Math.floor(u * (timeBuf.length - 1)));
+                    fftTexData[TEX_W + x] = timeBuf[tIdx];
+                }
+            } else if (pyAudioPacket && (now - pyLastPacketAt) < 250) {
+                if (pyAudioPacket.kick_sub !== undefined) {
+                    kickSub = pyAudioPacket.kick_sub;
+                    kickPunch = pyAudioPacket.kick_punch;
+                } else {
+                    const b = Math.pow(pyAudioPacket.bass || 0, 2.0);
+                    kickSub = b;
+                    kickPunch = b;
+                }
+                snare = pyAudioPacket.snare || 0;
+                hihat = pyAudioPacket.hihat || 0;
+                hasSignal = true;
+
+                const bins = pyAudioPacket.bins;
+                if (bins && bins.length > 0) {
+                    for (let x = 0; x < TEX_W; x++) {
+                        const fIdx = (x / (TEX_W - 1)) * (bins.length - 1);
+                        const i0 = Math.floor(fIdx);
+                        const i1 = Math.min(bins.length - 1, i0 + 1);
+                        const frac = fIdx - i0;
+                        fftTexData[x] = Math.round(bins[i0] * (1 - frac) + bins[i1] * frac);
+                        fftTexData[TEX_W + x] = Math.max(0, Math.min(255, Math.round(128 + Math.sin(x * 0.14 + now * 0.03) * Math.max(kickSub, kickPunch) * 110)));
+                    }
+                }
+            }
+
+            if (hasSignal) {
+                const sens = syncCfg.sensitivity;
+
+                const currMaxKick = Math.max(kickSub, kickPunch);
+                beatState.peakKick = Math.max(currMaxKick, beatState.peakKick * Math.exp(-dt * 0.45));
+                const kickNorm = Math.max(0.18, beatState.peakKick);
+
+                const fastKickDecay = Math.exp(-dt * 22.0);
+                const slowKickDecay = Math.exp(-dt * 2.2);
+
+                beatState.shortSub   = beatState.shortSub   * fastKickDecay + kickSub   * (1 - fastKickDecay);
+                beatState.longSub    = beatState.longSub    * slowKickDecay + kickSub   * (1 - slowKickDecay);
+                beatState.shortPunch = beatState.shortPunch * fastKickDecay + kickPunch * (1 - fastKickDecay);
+                beatState.longPunch  = beatState.longPunch  * slowKickDecay + kickPunch * (1 - slowKickDecay);
+
+                const subTrans    = Math.max(0, kickSub   - beatState.shortSub   * 1.02);
+                const subExcess   = Math.max(0, kickSub   - beatState.longSub    * 1.04);
+                const punchTrans  = Math.max(0, kickPunch - beatState.shortPunch * 1.02);
+                const punchExcess = Math.max(0, kickPunch - beatState.longPunch  * 1.04);
+
+                const subScore   = (kickSub   > 0.04) ? (subTrans   * 4.2 + subExcess   * 2.0) / kickNorm : 0;
+                const punchScore = (kickPunch > 0.04) ? (punchTrans * 4.8 + punchExcess * 2.2) / kickNorm : 0;
+
+                const kickHit = (Math.max(subScore, punchScore) * 0.85 + Math.min(subScore, punchScore) * 0.30) * sens;
+
+                const baseDecay = Math.exp(-dt * 2.2);
+                const fluxDecay = Math.exp(-dt * 28.0);
+                beatState.avgSnare   = beatState.avgSnare   * baseDecay + snare * (1 - baseDecay);
+                beatState.avgHat     = beatState.avgHat     * baseDecay + hihat * (1 - baseDecay);
+                beatState.shortSnare = beatState.shortSnare * fluxDecay + snare * (1 - fluxDecay);
+                beatState.shortHat   = beatState.shortHat   * fluxDecay + hihat * (1 - fluxDecay);
+
+                const snareFlux = Math.max(0, snare - beatState.shortSnare);
+                const snareHit = (snare > 0.08)
+                    ? (Math.max(0, (snare - beatState.avgSnare * 1.18) / Math.max(0.06, beatState.avgSnare)) * 0.65 + snareFlux * 3.8) * sens
+                    : 0;
+
+                const hatFlux = Math.max(0, hihat - beatState.shortHat);
+                const hatHit = (hihat > 0.05)
+                    ? (Math.max(0, (hihat - beatState.avgHat * 1.22) / Math.max(0.04, beatState.avgHat)) * 0.55 + hatFlux * 5.0) * sens
+                    : 0;
+
+                const clampHit = v => Math.min(1.5, Math.max(0, v));
+                const kT = clampHit(kickHit);
+                const sT = clampHit(snareHit);
+                const hT = clampHit(hatHit);
+
+                beatState.kickPulse = (kT > beatState.kickPulse)
+                    ? beatState.kickPulse + (kT - beatState.kickPulse) * (1 - Math.exp(-dt * 55))
+                    : beatState.kickPulse * Math.exp(-dt * 11.5);
+
+                beatState.snarePulse = (sT > beatState.snarePulse)
+                    ? beatState.snarePulse + (sT - beatState.snarePulse) * (1 - Math.exp(-dt * 55))
+                    : beatState.snarePulse * Math.exp(-dt * 15.0);
+
+                beatState.hihatPulse = (hT > beatState.hihatPulse)
+                    ? beatState.hihatPulse + (hT - beatState.hihatPulse) * (1 - Math.exp(-dt * 60))
+                    : beatState.hihatPulse * Math.exp(-dt * 22.0);
+            } else {
+                beatState.kickPulse *= Math.exp(-dt * 11);
+                beatState.snarePulse *= Math.exp(-dt * 15);
+                beatState.hihatPulse *= Math.exp(-dt * 20);
+                fftTexData.fill(0, 0, TEX_W);
+                fftTexData.fill(128, TEX_W, TEX_W * 2);
+            }
+
+            // Pure WRITE pass (compositor transforms only for meters)
+            mKick.style.transform = `scaleX(${Math.min(1, beatState.kickPulse * 0.85).toFixed(3)})`;
+            mSnare.style.transform = `scaleX(${Math.min(1, beatState.snarePulse * 0.85).toFixed(3)})`;
+            mHat.style.transform = `scaleX(${Math.min(1, beatState.hihatPulse * 0.85).toFixed(3)})`;
+
+            currentFeedScale = 1.0 + Math.min(0.35, beatState.kickPulse * syncCfg.zoomAmount);
+            if (currentFeedScale > 1.0005) {
+                const viewportCenterInFeed = Math.max(0, (scrollY + innerH * 0.5) - feedTop);
+                feedEl.style.transformOrigin = `50% ${viewportCenterInFeed.toFixed(1)}px`;
+                feedEl.style.transform = `scale(${currentFeedScale.toFixed(4)})`;
+            } else {
+                currentFeedScale = 1.0;
+                if (feedEl.style.transform) feedEl.style.transform = '';
+            }
+
+            // RGB Split is now 100% independent of Flash Intensity
+            if (syncCfg.rgbSplit && syncCfg.rgbSplitAmount > 0) {
+                const shift = (beatState.snarePulse * 8.0 + beatState.kickPulse * 4.0) * syncCfg.rgbSplitAmount;
+                rgbSplitR.setAttribute('dx', (-shift).toFixed(2));
+                rgbSplitGb.setAttribute('dx', shift.toFixed(2));
+            }
+
+            if (glReady) {
+                if (syncCfg.shaderMode === 0) {
+                    overlayCanvas.style.display = 'none';
+                } else {
+                    overlayCanvas.style.display = 'block';
+                    gl.viewport(0, 0, overlayCanvas.width, overlayCanvas.height);
+                    gl.useProgram(glProg);
+
+                    gl.activeTexture(gl.TEXTURE0);
+                    gl.bindTexture(gl.TEXTURE_2D, fftTex);
+                    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEX_W, 2, gl.RED, gl.UNSIGNED_BYTE, fftTexData);
+                    gl.uniform1i(glLoc.u_fftTex, 0);
+
+                    gl.uniform2f(glLoc.u_res, overlayCanvas.width, overlayCanvas.height);
+                    gl.uniform1f(glLoc.u_time, now * 0.001);
+                    gl.uniform1f(glLoc.u_bass, beatState.kickPulse);
+                    gl.uniform1f(glLoc.u_snare, beatState.snarePulse);
+                    gl.uniform1f(glLoc.u_hihat, beatState.hihatPulse);
+                    gl.uniform1f(glLoc.u_flashGain, syncCfg.flashGain);
+                    gl.uniform1i(glLoc.u_mode, syncCfg.shaderMode);
+
+                    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                }
+            }
+
+            if (hudMeta.enabled) {
+                hudOverlay.style.setProperty('--kick', Math.min(1.2, beatState.kickPulse).toFixed(3));
+                hudOverlay.style.setProperty('--snare', Math.min(1.2, beatState.snarePulse).toFixed(3));
+                hudOverlay.style.setProperty('--hat', Math.min(1.2, beatState.hihatPulse).toFixed(3));
+
+                const maxScroll = Math.max(1, docScrollH - innerH);
+                const scrollPct = Math.min(100, Math.max(0, (scrollY / maxScroll) * 100));
+                hudOverlay.style.setProperty('--scroll-pct', `${scrollPct.toFixed(1)}%`);
+
+                const instFps = 1.0 / dt;
+                hudMeta.fpsSmooth = hudMeta.fpsSmooth * 0.90 + instFps * 0.10;
+
+                if (now - hudMeta.lastTextMs > 100) {
+                    hudMeta.lastTextMs = now;
+                    hudFpsEl.innerText = Math.round(hudMeta.fpsSmooth);
+                    hudZoomEl.innerText = `${currentFeedScale.toFixed(2)}x`;
+                    hudNodesEl.innerText = liveNodeCount;
+                    hudScrollPctEl.innerText = `${String(Math.round(scrollPct)).padStart(2, '0')}%`;
+
+                    const sec = Math.floor((now - hudMeta.startMs) * 0.001);
+                    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+                    const ss = String(sec % 60).padStart(2, '0');
+                    hudClockEl.innerText = `${mm}:${ss}`;
+
+                    hudStatusDot.classList.toggle('idle', !hasSignal);
+                    hudStatusText.innerText = hasSignal
+                        ? 'OPTICAL FEED // AUDIO SYNC LOCK'
+                        : 'OPTICAL FEED // STANDBY';
+                }
+            }
+
+            requestAnimationFrame(soundSyncLoop);
+        }
+        requestAnimationFrame(soundSyncLoop);
+
+        // Control Listeners
+        document.getElementById('shaderModeSelect').addEventListener('change', e => {
+            syncCfg.shaderMode = parseInt(e.target.value, 10);
+        });
+
+        presetSelect.addEventListener('change', e => {
+            if (e.target.value !== 'custom') {
+                applyPreset(e.target.value);
+            }
+        });
+
+        zoomSlider.addEventListener('input', e => {
+            syncCfg.zoomAmount = parseFloat(e.target.value);
+            zoomValEl.innerText = syncCfg.zoomAmount.toFixed(2);
+            syncPresetDropdownFromValues();
+        });
+
+        flashSlider.addEventListener('input', e => {
+            syncCfg.flashGain = parseFloat(e.target.value);
+            flashValEl.innerText = syncCfg.flashGain.toFixed(2);
+            syncPresetDropdownFromValues();
+        });
+
+        sensSlider.addEventListener('input', e => {
+            syncCfg.sensitivity = parseFloat(e.target.value);
+            sensValEl.innerText = syncCfg.sensitivity.toFixed(2);
+            syncPresetDropdownFromValues();
+        });
+
+        rgbSplitCheck.addEventListener('change', e => {
+            syncCfg.rgbSplit = e.target.checked;
+            updateRgbSplitFilter();
+        });
+
+        rgbSplitSlider.addEventListener('input', e => {
+            syncCfg.rgbSplitAmount = parseFloat(e.target.value);
+            rgbSplitValEl.innerText = syncCfg.rgbSplitAmount.toFixed(2);
+            updateRgbSplitFilter();
+        });
+
+        // ==========================================
+        // 1. END OF FEED OBSERVER (Infinite Scroll Trigger)
+        // ==========================================
+        const endOfFeedObserver = new IntersectionObserver((entries, observer) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting && !isLoadingChunk) {
+                    observer.unobserve(entry.target);
+                    if (endOfFeedTarget === entry.target) endOfFeedTarget = null;
+                    loadMediaChunk(50);
+                }
+            });
+        }, {
+            root: null,
+            rootMargin: '1500px',
+            threshold: 0
+        });
+
+        // ==========================================
+        // 2. RAM MANAGEMENT + DOM PRUNING
+        // ==========================================
+        const blankPixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+        const PRUNE_ABOVE_PX = 2500;      // Delete nodes whose bottom is > 2500px above viewport top
+        const MAX_COLUMN_PAD_PX = 100000; // Rebase column top padding before coordinates grow large
+
+        const mediaObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                const media = entry.target;
+                const isVideo = media.tagName.toLowerCase() === 'video';
+
+                if (entry.isIntersecting) {
+                    if (media.dataset.loaded !== "true") {
+                        media.src = media.dataset.src;
+                        media.dataset.loaded = "true";
+
+                        if (isVideo) {
+                            media.onloadeddata = () => {
+                                media.style.height = '';
+                                layoutCache.dirty = true;
+                            };
+                        } else {
+                            media.onload = () => {
+                                media.style.height = '';
+                                layoutCache.dirty = true;
+                            };
+                        }
+                    }
+
+                    if (isVideo) {
+                        media.play().catch(() => {});
+                    }
+                } else {
+                    if (media.dataset.loaded === "true") {
+                        if (isVideo) media.pause();
+
+                        // offsetHeight is pure unscaled layout height (immune to #feed scale transform)
+                        const unscaledHeight = media.offsetHeight;
+                        if (unscaledHeight > 0) {
+                            media.style.height = `${unscaledHeight}px`;
+                        }
+
+                        if (isVideo) {
+                            media.removeAttribute('src');
+                            media.load();
+                        } else {
+                            media.src = blankPixel;
+                        }
+
+                        media.dataset.loaded = "false";
+                        media.onload = null;
+                        media.onloadeddata = null;
+                    }
+                }
+            });
+        }, {
+            root: null,
+            rootMargin: '250px 0px',
+            threshold: 0.05
+        });
+
+        function destroyMediaContainer(container) {
+            if (container === endOfFeedTarget) {
+                endOfFeedObserver.unobserve(container);
+                endOfFeedTarget = null;
+            }
+
+            const media = container.querySelector('img, video');
+            if (media) {
+                mediaObserver.unobserve(media);
+                media.onload = null;
+                media.onloadeddata = null;
+                media.onerror = null;
+
+                if (media.tagName.toLowerCase() === 'video') {
+                    media.pause();
+                    media.removeAttribute('src');
+                    media.load();
+                } else {
+                    media.src = blankPixel;
+                    media.removeAttribute('src');
+                }
+            }
+
+            container.remove();
+            liveNodeCount = Math.max(0, liveNodeCount - 1);
+        }
+
+        function rebaseColumnsIfNeeded() {
+            if (colTopPads.length === 0) return;
+            const minPad = Math.min(...colTopPads);
+            const maxSafeShift = Math.floor(Math.min(minPad, window.scrollY - 200));
+            if (maxSafeShift <= MAX_COLUMN_PAD_PX) return;
+
+            // Scroll UP first while document still has full height so the browser never clamps scrollY
+            window.scrollBy({ top: -maxSafeShift, left: 0, behavior: 'instant' });
+            for (let i = 0; i < columns.length; i++) {
+                colTopPads[i] -= maxSafeShift;
+                columns[i].style.paddingTop = `${colTopPads[i].toFixed(2)}px`;
+            }
+            layoutCache.dirty = true;
+        }
+
+        function pruneAboveViewport() {
+            if (columns.length === 0) return;
+
+            const scale = currentFeedScale || 1.0;
+            const halfH = window.innerHeight * 0.5;
+            const thresholdY = -PRUNE_ABOVE_PX;
+
+            // Pass 1: Pure READ pass (every element measured before any DOM removal)
+            const plan = columns.map((col) => {
+                const items = col.children;
+                const removeNodes = [];
+                let firstTop = 0;
+                let stopTop = 0;
+
+                // Always leave at least 1 child per column
+                for (let j = 0; j < items.length - 1; j++) {
+                    const rect = items[j].getBoundingClientRect();
+                    const unscaledBottom = halfH + (rect.bottom - halfH) / scale;
+
+                    if (unscaledBottom >= thresholdY) {
+                        if (removeNodes.length > 0) stopTop = rect.top;
+                        break;
+                    }
+
+                    if (j === 0) firstTop = rect.top;
+                    removeNodes.push(items[j]);
+
+                    if (j === items.length - 2) {
+                        stopTop = items[j + 1].getBoundingClientRect().top;
+                    }
+                }
+
+                const addPad = (removeNodes.length > 0)
+                    ? Math.max(0, (stopTop - firstTop) / scale)
+                    : 0;
+
+                return { removeNodes, addPad };
+            });
+
+            // Pass 2: Pure WRITE pass (remove nodes & compensate column top padding seamlessly)
+            let removedAny = false;
+            for (let i = 0; i < columns.length; i++) {
+                const { removeNodes, addPad } = plan[i];
+                if (removeNodes.length === 0) continue;
+
+                for (let k = 0; k < removeNodes.length; k++) {
+                    destroyMediaContainer(removeNodes[k]);
+                }
+                colTopPads[i] += addPad;
+                columns[i].style.paddingTop = `${colTopPads[i].toFixed(2)}px`;
+                removedAny = true;
+            }
+
+            if (removedAny) {
+                rebaseColumnsIfNeeded();
+                layoutCache.dirty = true;
+            }
+        }
+
+        // Throttled scroll hook: prune top nodes & ensure infinite scroll keeps firing even after fast jumps
+        let lastScrollMaintenanceMs = 0;
+        window.addEventListener('scroll', () => {
+            const now = performance.now();
+            if (now - lastScrollMaintenanceMs < 500) return;
+            lastScrollMaintenanceMs = now;
+
+            pruneAboveViewport();
+
+            if (!isLoadingChunk && columns.length > 0) {
+                if (window.scrollY + window.innerHeight > document.documentElement.scrollHeight - 1800) {
+                    loadMediaChunk(50);
+                }
+            }
+        }, { passive: true });
+
+        // ==========================================
+        // 3. FETCH AND RENDER MEDIA CHUNKS
+        // ==========================================
+        async function loadMediaChunk(limit = 50) {
+            if (isLoadingChunk) return;
+            isLoadingChunk = true;
+            const gen = feedGeneration;
+
+            try {
+                const response = await fetch(`/api/media?limit=${limit}`);
+                const mediaFiles = await response.json();
+                if (gen !== feedGeneration) return;
+
+                const feed = document.getElementById('feed');
+
+                if (columns.length === 0) {
+                    let colCount = Math.floor(window.innerWidth / 350);
+                    if (colCount < 1) colCount = 1;
+
+                    for (let i = 0; i < colCount; i++) {
+                        const colDiv = document.createElement('div');
+                        colDiv.className = 'feed-column';
+                        feed.appendChild(colDiv);
+                        columns.push(colDiv);
+                        colTopPads.push(0);
+                    }
+                }
+
+                if (mediaFiles.length === 0 && columns[0].children.length === 0) {
+                    feed.innerHTML = "<h3 style='text-align:center;'>No media files found.</h3>";
+                    return;
+                }
+
+                const imageRegex = /\.(jpg|jpeg|png|gif|webp)$/i;
+
+                mediaFiles.forEach((item, index) => {
+                    const filename = item.filename;
+                    const showTitle = item.show_title;
+
+                    const container = document.createElement('div');
+                    container.className = 'media-container';
+
+                    const isImage = imageRegex.test(filename);
+                    const mediaElement = document.createElement(isImage ? 'img' : 'video');
+
+                    mediaElement.dataset.src = encodeURIComponent(filename);
+                    mediaElement.dataset.loaded = "false";
+
+                    if (!isImage) {
+                        mediaElement.loop = true;
+                        mediaElement.muted = true;
+                        mediaElement.controls = true;
+                        mediaElement.preload = "none";
+                    } else {
+                        mediaElement.alt = "media";
+                    }
+
+                    if (showTitle === true) {
+                        const title = document.createElement('div');
+                        title.className = 'media-title';
+                        title.innerText = ' ';
+                        container.appendChild(title);
+                    }
+
+                    container.appendChild(mediaElement);
+
+                    if (showTitle === true) {
+                        const title = document.createElement('div');
+                        title.className = 'media-title';
+                        title.innerText = ' ';
+                        container.appendChild(title);
+                    }
+
+                    const targetColumn = columns[totalItemsAdded % columns.length];
+                    targetColumn.appendChild(container);
+                    totalItemsAdded++;
+                    liveNodeCount++;
+
+                    mediaObserver.observe(mediaElement);
+
+                    if (index === mediaFiles.length - 1) {
+                        if (endOfFeedTarget) endOfFeedObserver.unobserve(endOfFeedTarget);
+                        endOfFeedTarget = container;
+                        endOfFeedObserver.observe(container);
+                    }
+                });
+
+                pruneAboveViewport();
+                layoutCache.dirty = true;
+
+            } catch (err) {
+                console.error("Failed to load chunk:", err);
+            } finally {
+                if (gen === feedGeneration) isLoadingChunk = false;
+            }
+        }
+
+        loadMediaChunk(50);
+
+        // ==========================================
+        // 4. RESCAN BUTTON LOGIC
+        // ==========================================
+        const rescanBtn = document.getElementById('rescanBtn');
+        if (rescanBtn) {
+            rescanBtn.addEventListener('click', async () => {
+                rescanBtn.innerText = "Scanning...";
+                rescanBtn.disabled = true;
+                rescanBtn.style.background = "#555";
+
+                try {
+                    const response = await fetch('/api/refresh');
+                    const data = await response.json();
+                    console.log(data.status, "Total files:", data.total_files);
+
+                    feedGeneration++;
+                    mediaObserver.disconnect();
+                    endOfFeedObserver.disconnect();
+
+                    const feed = document.getElementById('feed');
+                    const existing = Array.from(feed.querySelectorAll('.media-container'));
+                    existing.forEach(destroyMediaContainer);
+
+                    feed.innerHTML = "";
+                    columns = [];
+                    colTopPads = [];
+                    liveNodeCount = 0;
+                    totalItemsAdded = 0;
+                    endOfFeedTarget = null;
+                    isLoadingChunk = false;
+                    layoutCache.dirty = true;
+
+                    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+                    await loadMediaChunk(50);
+                } catch (err) {
+                    console.error("Failed to rescan:", err);
+                    alert("Error reaching the server. Is it running?");
+                } finally {
+                    rescanBtn.innerText = "Rescan Folders";
+                    rescanBtn.disabled = false;
+                    rescanBtn.style.background = "#28a745";
+                }
+            });
+        }
+
+        // ==========================================
+        // 5. AUTO-SCROLL LOGIC (Vertical)
+        // ==========================================
+        let isAutoScrolling = false;
+        let scrollSpeed = 0.3;
+        let animationFrameId;
+        let scrollAccumulator = 0;
+
+        const toggleBtn = document.getElementById('toggleScrollBtn');
+        const speedSlider = document.getElementById('speedSlider');
+        const speedValue = document.getElementById('speedValue');
+
+        if (speedValue) speedValue.innerText = scrollSpeed.toFixed(2);
+
+        if (toggleBtn) {
+            toggleBtn.addEventListener('click', () => {
+                isAutoScrolling = !isAutoScrolling;
+                if (isAutoScrolling) {
+                    toggleBtn.innerText = "Stop Auto-Scroll";
+                    toggleBtn.style.background = "#e0245e";
+                    scrollAccumulator = 0;
+                    autoScroll();
+                } else {
+                    toggleBtn.innerText = "Start Auto-Scroll";
+                    toggleBtn.style.background = "#1da1f2";
+                    cancelAnimationFrame(animationFrameId);
+                }
+            });
+        }
+
+        if (speedSlider) {
+            speedSlider.addEventListener('input', (e) => {
+                scrollSpeed = parseFloat(e.target.value);
+                speedValue.innerText = scrollSpeed.toFixed(2);
+            });
+        }
+
+        function autoScroll() {
+            if (!isAutoScrolling) return;
+
+            scrollAccumulator += scrollSpeed;
+
+            if (scrollAccumulator >= 1) {
+                const pixelsToScroll = Math.floor(scrollAccumulator);
+                window.scrollBy(0, pixelsToScroll);
+                scrollAccumulator -= pixelsToScroll;
+            }
+
+            if (Math.ceil(window.innerHeight + window.scrollY) >= layoutCache.scrollHeight) {
+                isAutoScrolling = false;
+                toggleBtn.innerText = "Start Auto-Scroll";
+                toggleBtn.style.background = "#1da1f2";
+                return;
+            }
+
+            animationFrameId = requestAnimationFrame(autoScroll);
+        }
+    </script>
+</body>
+</html>
