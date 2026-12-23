@@ -12,6 +12,13 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+∎ 2026-12-23: 
+- Added fixed version of trainer code into /NeuralTrainer/NEW_LOCAL_v6_OPTIMIZED_trainer_WITH_GRAD_ACCUM.py
+- Added these fixed, modded, improved files to /Virtual_Reality
+  - masonry_music_sync_v6_MODDED_CSS.html
+  - masonry_music_sync_v6_MODDED_CSS_CAPPED_FPS.html
+  - masonry_music_sync_v6_PYTHON_SERVER.html << USED WITH /TOOLS/mini_audio_player/v5_32-bit_pygame_mini_audio_player.py
+
 ∎ 2026-12-18: 
 - Moved everything from /Virtual_Reality into /Virtual_Reality/proto
 - Added optimized VR code that in a nutshell is this:
