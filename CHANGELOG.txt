@@ -12,7 +12,7 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
-2026-12-24: 
+∎ 2026-12-24: 
 - Added /TOOLS/mini_audio_player/v5_32-bit_pygame_mini_audio_player.py
   which contains WebSyncSSEServer that sends audio sync through socket to masonry_music_sync_v6_PYTHON_SERVER.html
   the aim is to achieve more accurate sync and so it does xD. html/javascript/webgl thing can also be used
