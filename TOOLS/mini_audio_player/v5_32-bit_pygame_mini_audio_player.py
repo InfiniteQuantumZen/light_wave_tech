@@ -10,6 +10,7 @@
 # data passed onward like so: sd.play(my_song_array, samplerate=sample_rate, mapping=[1, 2, 3, 4, 5, 6, 7, 8])
 
 import sounddevice as sd
+import soundfile as sf
 import keyboard
 import random
 import time
@@ -22,9 +23,6 @@ sys.path.insert(0, str(root_dir))
 
 import audio_manager
 import haptics_manager
-
-
-
 
 def Get_Audio_Sync(anim_data_1, anim_data_2, anim_data_3, 
                    anim_data_index_1, anim_data_index_2, anim_data_index_3,
@@ -45,7 +43,6 @@ def Get_Audio_Sync(anim_data_1, anim_data_2, anim_data_3,
     THRESHOLD_BASS_POSITIVE = 0.40
     THRESHOLD_SNARE = 0.30
     THRESHOLD_HIHAT = 0.30
-
 
     #______________________________________________________________________________________________________
     #___AUDIO_SYNC_________
@@ -184,6 +181,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 
+EQ_BYPASS_THRESHOLD_SEC = 15 * 60  # 15 minutes (900 seconds)
+
 # --- WEB VISUAL SYNC CONFIG ---
 WEB_SYNC_ENABLED = True
 WEB_SYNC_HOST = "127.0.0.1"
@@ -198,7 +197,6 @@ SEND_DIRECT_HAPTIC_PULSES = True
 VISUAL_BROWSER_LEAD = 0.016
 
 SSE_MIN_INTERVAL = 0.008  # Max ~125 Hz; zero blocking via latest-frame drop
-
 
 class VisualPulseEnvelope:
     """Converts Get_Rumble_Sync (force, duration) hits into smooth 0..1 envelopes
@@ -237,7 +235,6 @@ class VisualPulseEnvelope:
             self.hihat = max(self.hihat, min(1.0, h_f))
 
         return self.bass, self.snare, self.hihat
-
 
 class AudioSpectrumExtractor:
     """Computes a zero-group-delay centered FFT and waveform directly from my_song_array."""
@@ -342,7 +339,6 @@ class AudioSpectrumExtractor:
             "bins": bins,
             "wave": wave,
         }
-
 
 class WebSyncSSEServer:
     """Non-blocking latest-frame SSE server for masonry_music_sync_v6.html."""
@@ -465,7 +461,7 @@ class WebSyncSSEServer:
 #______________________________________________________________________________________________________
 
 exit_signal = False
-PLAYLIST = True
+PLAYLIST = False
 
 if not PLAYLIST:
 #    audio_path = "C:/SUNO_32-BIT_AUDIO/SUMMER/0 199_SUMMER.wav"
@@ -822,6 +818,10 @@ else:
 
     audio_len = audio_manager.get_audio_len(audio_path)
     print(f"audio_len: {audio_len}")
+    bypass_eq = audio_len > EQ_BYPASS_THRESHOLD_SEC
+    if bypass_eq:
+        print(f"Track is longer than {EQ_BYPASS_THRESHOLD_SEC // 60} min ({audio_len / 60:.1f} min) -> bypassing EQ & stereo widening.")
+
     audio_time_elapsed = 0
     audio_time_elapsed_rumble_xbox = 0
     audio_time_elapsed_rumble_hf8 = 0
@@ -830,7 +830,13 @@ else:
     #___AUDIO_SYNC_THINGS__
 
     processor = audio_manager.AudioAnimationProcessor(audio_path)
-    anim_data_1, anim_data_2, anim_data_3 = processor.get_all_animation_data()
+
+    anim_data_1, anim_data_2, anim_data_3 = processor.get_all_animation_data(
+        target_rms={'bass': 0.33, 'snare': 0.43, 'hihat': 0.33},
+        clip_max=1.0,
+    )
+
+    #anim_data_1, anim_data_2, anim_data_3 = processor.get_all_animation_data()
 
     anim_max_index_1 = len(anim_data_1) - 1
     anim_max_index_2 = len(anim_data_2) - 1
@@ -850,7 +856,14 @@ else:
 
     #______________________________
 
-    if device_channels > 2:
+    if bypass_eq:
+        # Read straight as C-contiguous float32 so AudioMasterClock won't duplicate it
+        my_song_array, sample_rate = sf.read(audio_path, dtype='float32', always_2d=True)
+        if my_song_array.shape[1] == 1:
+            # Promote mono to stereo so the 2-channel OutputStream doesn't hit a shape mismatch
+            my_song_array = np.repeat(my_song_array, 2, axis=1)
+        audio_len_seconds = len(my_song_array) / sample_rate
+    elif device_channels > 2:
        my_song_array, sample_rate, audio_len_seconds = audio_manager.ROG_Theta_71_SUNO_load_and_EQ(
             playlist_type, 
             audio_path, 
