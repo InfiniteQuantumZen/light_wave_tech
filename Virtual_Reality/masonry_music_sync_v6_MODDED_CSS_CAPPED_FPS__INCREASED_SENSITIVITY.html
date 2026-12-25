@@ -724,10 +724,12 @@
         <select id="presetSelect">
             <option value="subtle">Subtle / Ambient</option>
             <option value="gentle">Gentle Flash</option>
-            <option value="balanced" selected>Balanced</option>
+            <option value="balanced">Balanced</option>
             <option value="punchy">Punchy / Psytrance</option>
             <option value="intense">Intense / Club</option>
             <option value="overdrive">Overdrive / Max</option>
+            <option value="test_1" selected>Test 1</option>
+            <option value="test_2" selected>Test 2</option>
             <option value="custom">Custom</option>
         </select>
 
@@ -735,24 +737,24 @@
         <input type="range" id="zoomSlider" min="0" max="0.30" step="0.01" value="0.11">
 
         <label for="flashSlider">Flash Intensity: <span id="flashVal">0.85</span></label>
-        <input type="range" id="flashSlider" min="0" max="1.6" step="0.05" value="0.85">
+        <input type="range" id="flashSlider" min="0" max="4.0" step="0.05" value="0.85">
 
         <label for="sensSlider">Sensitivity: <span id="sensVal">1.30</span></label>
-        <input type="range" id="sensSlider" min="0.4" max="3.0" step="0.05" value="1.30">
+        <input type="range" id="sensSlider" min="0.0" max="3.0" step="0.05" value="1.30">
 
 <label style="display:flex;align-items:center;gap:6px;">
     <input type="checkbox" id="gatedModeCheck" checked> Gated Punch (Python-Style)
 </label>
-<label for="gateSlider">Gate Threshold: <span id="gateVal">0.30</span></label>
-<input type="range" id="gateSlider" min="0.10" max="0.65" step="0.01" value="0.30">
+<label for="gateSlider">Gate Threshold: <span id="gateVal">0.96</span></label>
+<input type="range" id="gateSlider" min="0.10" max="1.05" step="0.01" value="0.96">
 
         <hr style="width:100%;border:0;border-top:1px solid #333;margin:2px 0;">
 
         <label style="display:flex;align-items:center;gap:6px;">
             <input type="checkbox" id="rgbSplitCheck" checked> RGB Split on Hit (SVG)
         </label>
-        <label for="rgbSplitSlider">RGB Split Amount: <span id="rgbSplitVal">0.65</span></label>
-        <input type="range" id="rgbSplitSlider" min="0" max="2.50" step="0.05" value="0.65">
+        <label for="rgbSplitSlider">RGB Split Amount: <span id="rgbSplitVal">1.00</span></label>
+        <input type="range" id="rgbSplitSlider" min="0" max="3.00" step="0.05" value="1.00">
 
         <label style="display:flex;align-items:center;gap:6px;">
             <input type="checkbox" id="hudCheck" checked> Futuristic HUD [U]
@@ -866,7 +868,9 @@
             balanced:  { zoomAmount: 0.11, flashGain: 0.85, sensitivity: 1.30 },
             punchy:    { zoomAmount: 0.14, flashGain: 1.00, sensitivity: 1.85 },
             intense:   { zoomAmount: 0.22, flashGain: 1.35, sensitivity: 2.40 },
-            overdrive: { zoomAmount: 0.30, flashGain: 1.60, sensitivity: 3.00 }
+            overdrive: { zoomAmount: 0.30, flashGain: 1.60, sensitivity: 3.00 },
+            test_1: { zoomAmount: 0.30, flashGain: 3.00, sensitivity: 3.00 },
+            test_2: { zoomAmount: 0.06, flashGain: 1.70, sensitivity: 3.00 }
         };
 
         const syncCfg = {
@@ -875,9 +879,9 @@
             flashGain: 0.85,
             sensitivity: 1.30,
             rgbSplit: true,
-            rgbSplitAmount: 0.65,
+            rgbSplitAmount: 1.00,
             gatedMode: true,
-            gateThreshold: 0.30
+            gateThreshold: 0.96
         };
 
         function applyPreset(key) {
@@ -920,7 +924,8 @@
         }
 
         // Sync initial UI and engine state
-        applyPreset('balanced');
+        //applyPreset('balanced');
+        applyPreset('test_2');
         updateRgbSplitFilter();
 
         // Feed counters & cached layout metrics (prevents querySelectorAll & layout thrashing)
@@ -1378,10 +1383,10 @@ function evalGatedBand(curr, key, th, baseDelta, cooldownMs, dt, now, sensScale)
 
 function computeGatedAudioSync(rawBass, rawSnare, rawHihat, dt, now) {
     // 1. Slow rolling peak normalization (lower floor helps quieter songs)
-    const peakDecay = Math.exp(-dt * 0.25);
-    gateState.peakBass  = Math.max(0.20, rawBass,  gateState.peakBass  * peakDecay);
-    gateState.peakSnare = Math.max(0.20, rawSnare, gateState.peakSnare * peakDecay);
-    gateState.peakHihat = Math.max(0.18, rawHihat, gateState.peakHihat * peakDecay);
+    const peakDecay = Math.exp(-dt * 0.02);
+    gateState.peakBass  = Math.max(0.25, rawBass,  gateState.peakBass  * peakDecay);
+    gateState.peakSnare = Math.max(0.25, rawSnare, gateState.peakSnare * peakDecay);
+    gateState.peakHihat = Math.max(0.25, rawHihat, gateState.peakHihat * peakDecay);
 
     const currBass  = Math.min(1.0, rawBass  / gateState.peakBass);
     const currSnare = Math.min(1.0, rawSnare / gateState.peakSnare);
@@ -1397,9 +1402,9 @@ function computeGatedAudioSync(rawBass, rawSnare, rawHihat, dt, now) {
     const syncHihat = evalGatedBand(currHihat, 'Hihat', th, 0.13,  65, dt, now, sensScale);
 
     // 4. Instant snap attack + exponential decay
-    gateState.envBass  *= Math.exp(-dt * 11.5);
-    gateState.envSnare *= Math.exp(-dt * 15.0);
-    gateState.envHihat *= Math.exp(-dt * 22.0);
+    gateState.envBass  *= Math.exp(-dt * 13.0);
+    gateState.envSnare *= Math.exp(-dt * 20.0);
+    gateState.envHihat *= Math.exp(-dt * 20.0);
 
     if (syncBass  > 0) gateState.envBass  = Math.max(gateState.envBass,  syncBass);
     if (syncSnare > 0) gateState.envSnare = Math.max(gateState.envSnare, syncSnare);
