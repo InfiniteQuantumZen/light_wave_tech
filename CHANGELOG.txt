@@ -14,6 +14,7 @@ ________________________________________________________________________________
 
 ∎ 2026-12-25:
 - Made several changes and alterations to the following files:
+  audio_manager.py
   /TOOLS/mini_audio_player/v5_32-bit_pygame_mini_audio_player.py
   /Virtual_Reality/masonry_music_sync_v6_PYTHON_SERVER.html
   /Virtual_Reality/masonry_music_sync_v6_MODDED_CSS_CAPPED_FPS.html
