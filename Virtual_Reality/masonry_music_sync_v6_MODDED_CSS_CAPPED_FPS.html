@@ -743,7 +743,7 @@
         <hr style="width:100%;border:0;border-top:1px solid #333;margin:2px 0;">
 
         <label style="display:flex;align-items:center;gap:6px;">
-            <input type="checkbox" id="rgbSplitCheck"> RGB Split on Hit (SVG)
+            <input type="checkbox" id="rgbSplitCheck" checked> RGB Split on Hit (SVG)
         </label>
         <label for="rgbSplitSlider">RGB Split Amount: <span id="rgbSplitVal">0.65</span></label>
         <input type="range" id="rgbSplitSlider" min="0" max="2.50" step="0.05" value="0.65">
@@ -868,7 +868,7 @@
             zoomAmount: 0.11,
             flashGain: 0.85,
             sensitivity: 1.30,
-            rgbSplit: false,
+            rgbSplit: true,
             rgbSplitAmount: 0.65
         };
 
@@ -1176,7 +1176,7 @@
             const source = audioCtx.createMediaStreamSource(stream);
             analyser = audioCtx.createAnalyser();
             analyser.fftSize = 2048;
-            analyser.smoothingTimeConstant = 0.15;
+            analyser.smoothingTimeConstant = 0.00; //0.15;
             analyser.minDecibels = -85;
             analyser.maxDecibels = -3;
             source.connect(analyser);
