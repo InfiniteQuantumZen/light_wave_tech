@@ -12,6 +12,13 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+∎ 2026-12-25:
+- Made several changes and alterations to the following files:
+  /TOOLS/mini_audio_player/v5_32-bit_pygame_mini_audio_player.py
+  /Virtual_Reality/masonry_music_sync_v6_PYTHON_SERVER.html
+  /Virtual_Reality/masonry_music_sync_v6_MODDED_CSS_CAPPED_FPS.html
+  /Virtual_Reality/masonry_music_sync_v6_MODDED_CSS_CAPPED_FPS__INCREASED_SENSITIVITY.html
+
 ∎ 2026-12-24: 
 - Added /TOOLS/mini_audio_player/v5_32-bit_pygame_mini_audio_player.py
   which contains WebSyncSSEServer that sends audio sync through socket to masonry_music_sync_v6_PYTHON_SERVER.html
