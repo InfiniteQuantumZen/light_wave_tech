@@ -109,7 +109,7 @@ def Get_Audio_Sync(anim_data_1, anim_data_2, anim_data_3,
     snare_hihat_delta = abs(snare_amplitude_delta - hihat_amplitude_delta)
 
     #______________________________________________________________________________________________________
-    # ___COMPUTE THE FLASH EFFECT INTENSITY___
+    #___COMPUTE THE FLASH EFFECT INTENSITY___
 
     if current_amplitude_bass >= (THRESHOLD_BASS-0.10) and bass_amplitude_delta >= 0.010:
         if current_amplitude_bass >= THRESHOLD_BASS_POSITIVE:
@@ -121,14 +121,13 @@ def Get_Audio_Sync(anim_data_1, anim_data_2, anim_data_3,
 
     if current_amplitude_snare >= THRESHOLD_SNARE and \
        snare_amplitude_delta >= 0.035 and \
-       bass_snare_delta > 0.035:
+       bass_snare_delta > 0.035 and bass_hihat_delta > 0.065:
         
-        if bass_snare_delta > 0.065 and bass_hihat_delta > 0.065:
-            apply_flash_2 = True
-            if DEBUG: print(f"  SNARE_STATE_2: {current_amplitude_snare:.4f}")
-            if DEBUG: print(f"  BASS_SNARE_DELTA: {bass_snare_delta:.4f}")
-            if snare_amplitude_delta < 0.1:
-                if DEBUG: print(f"  >>>> snare_delta: {snare_amplitude_delta:.4f}\n   prev {prev_amplitude_snare:.4f}\n   curr: {current_amplitude_snare:.4f}")
+        apply_flash_2 = True
+        if DEBUG: print(f"  SNARE_STATE_2: {current_amplitude_snare:.4f}")
+        if DEBUG: print(f"  BASS_SNARE_DELTA: {bass_snare_delta:.4f}")
+        if snare_amplitude_delta < 0.1:
+            if DEBUG: print(f"  >>>> snare_delta: {snare_amplitude_delta:.4f}\n   prev {prev_amplitude_snare:.4f}\n   curr: {current_amplitude_snare:.4f}")
 
     if current_amplitude_hihat >= THRESHOLD_HIHAT and \
        hihat_amplitude_delta >= 0.040:
@@ -174,9 +173,6 @@ def Get_Audio_Sync(anim_data_1, anim_data_2, anim_data_3,
     return sync_value_bass, sync_value_snare, sync_value_hihat, \
            prev_amplitude_bass, prev_amplitude_snare, prev_amplitude_hihat, \
            anim_data_index_1, anim_data_index_2, anim_data_index_3
-
-
-
 
 #______________________________________________________________________________________________________
 #___SSE_MASONRY_WEB_FRONTEND_INTEGRATION__SEND_DIRECT_HAPTIC_PULSES
