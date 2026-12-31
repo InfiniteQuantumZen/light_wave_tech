@@ -1,0 +1,489 @@
+1. Is there an Xbox controller conflict between the two scripts?
+
+At the Windows XInput API level: no.
+
+  - The VR app (xbox_vr_controls.py) only reads via XInputGetState().
+  - The audio player (haptics_manager.py) only writes rumble via
+    XInputSetState().
+  - Windows XInput allows separate processes to call GetState and SetState on
+    the same controller slot without locking or crashing.
+
+In practice, your two-controller setup is still the right choice—not because of
+a software conflict, but for ergonomics (you don't want the controller in your
+hands rattling continuously while a chest-strapped controller is already
+handling haptics, and heavy vibration won't jostle your thumbsticks).
+
+Two tiny adjustments make two controllers airtight:
+
+1.  In xbox_vr_controls.py: add an optional controller_id parameter so VR
+    control pins strictly to slot 1 and never falls back to scanning slot 0
+    (your chest controller) if slot 1 goes to sleep.
+2.  In v5_32-bit_pygame_mini_audio_player.py: disable xbox_rumble_2
+    (controller_id=1) so the handheld controller stays quiet.
+
+2. Best architecture for the VR beat-zoom + outer glow layer
+
+Reuse the existing SSE server directly — no new socket and no changes to
+WebSyncSSEServer.
+
+  - v5_32-bit_pygame_mini_audio_player.py already serves
+    http://127.0.0.1:8765/audio-stream via ThreadingHTTPServer with TCP_NODELAY,
+    : hb heartbeats, and publish_silence() between tracks. Multiple clients
+    (browser + VR) can connect simultaneously.
+  - Because the VR effects run strictly inside VirtualScreenRig + OpenGL shaders
+    (after desktop capture and DepthAI inference), the captured frame stays
+    clean and masonry slicing, crop detection, scroll compensation, and depth
+    maps are completely unaffected.
+  - For the beat zoom, scaling screen_width (screen_scale / half_size) is better
+    than pulling screen_dist closer: it works even when screen_dist == 0.0,
+    avoids sudden stereo eye-vergence strain, and smoothly scales curved screens
+    while keeping the glowing outer halo locked flush to the screen bezel.
+  - For the outer halo, tex_screen already has mipmaps built every frame, so the
+    shader can optionally blend your configurable bass/snare/hi-hat RGB flash
+    colors with textureLod(tex_screen, ..., 5.0) for a smooth Ambilight-style
+    edge glow at near-zero GPU cost.
+  - backends.py requires no changes at all because both OpenVRBackend and
+    DesktopAnaglyphBackend already forward state from compute_render_state()
+    into their shaders.
+
+3. Code changes
+
+A. New file: audio_sync.py (stdlib only)
+
+# audio_sync.py
+
+import http.client
+import json
+import math
+import socket
+import threading
+import time
+
+
+class AudioSyncClient:
+    """Non-blocking SSE client for v5_32-bit_pygame_mini_audio_player.py."""
+
+    def __init__(self, host="127.0.0.1", port=8765, path="/audio-stream"):
+        self.host = host
+        self.port = int(port)
+        self.path = path
+
+        self._lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._conn = None
+
+        self._raw_kick = 0.0
+        self._raw_snare = 0.0
+        self._raw_hihat = 0.0
+        self._last_packet_t = 0.0
+        self.connected = False
+
+        # Smoothed envelopes owned by the render thread
+        self.kick = 0.0
+        self.snare = 0.0
+        self.hihat = 0.0
+
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        while not self._stop_event.is_set():
+            conn = None
+            resp = None
+            try:
+                conn = http.client.HTTPConnection(self.host, self.port, timeout=2.0)
+                self._conn = conn
+                conn.connect()
+                if conn.sock is not None:
+                    try:
+                        conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    except OSError:
+                        pass
+
+                conn.putrequest("GET", self.path)
+                conn.putheader("Accept", "text/event-stream")
+                conn.endheaders()
+
+                resp = conn.getresponse()
+                if resp.status != 200:
+                    raise OSError(f"Unexpected HTTP {resp.status}")
+
+                self.connected = True
+                while not self._stop_event.is_set():
+                    line = resp.readline()
+                    if not line:
+                        break
+                    if not line.startswith(b"data:"):
+                        continue
+
+                    try:
+                        data = json.loads(line[5:].strip())
+                    except ValueError:
+                        continue
+
+                    if data.get("direct"):
+                        k = float(data.get("direct_kick", 0.0))
+                        s = float(data.get("direct_snare", 0.0))
+                        h = float(data.get("direct_hihat", 0.0))
+                    else:
+                        k = max(float(data.get("kick_sub", 0.0)), float(data.get("kick_punch", 0.0)))
+                        s = float(data.get("snare", 0.0))
+                        h = float(data.get("hihat", 0.0))
+
+                    now = time.perf_counter()
+                    with self._lock:
+                        self._raw_kick = max(0.0, min(1.0, k))
+                        self._raw_snare = max(0.0, min(1.0, s))
+                        self._raw_hihat = max(0.0, min(1.0, h))
+                        self._last_packet_t = now
+            except (OSError, http.client.HTTPException):
+                pass
+            finally:
+                self.connected = False
+                if resp is not None:
+                    try:
+                        resp.close()
+                    except OSError:
+                        pass
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except OSError:
+                        pass
+                self._conn = None
+
+            if not self._stop_event.is_set():
+                self._stop_event.wait(timeout=1.0)
+
+    def sample(self, dt):
+        """Instant attack on beats, smooth exponential decay between SSE updates."""
+        now = time.perf_counter()
+        with self._lock:
+            stale = (now - self._last_packet_t) > 0.35
+            rk = 0.0 if stale else self._raw_kick
+            rs = 0.0 if stale else self._raw_snare
+            rh = 0.0 if stale else self._raw_hihat
+
+        # Matches VisualPulseEnvelope decay rates in the audio player
+        self.kick = max(rk, self.kick * math.exp(-dt * 11.5))
+        self.snare = max(rs, self.snare * math.exp(-dt * 15.0))
+        self.hihat = max(rh, self.hihat * math.exp(-dt * 22.0))
+        return self.kick, self.snare, self.hihat
+
+    def reset_smooth(self):
+        self.kick = self.snare = self.hihat = 0.0
+
+    def stop(self):
+        self._stop_event.set()
+        conn = self._conn
+        if conn is not None:
+            try:
+                if conn.sock is not None:
+                    conn.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                conn.close()
+            except OSError:
+                pass
+        self._thread.join(timeout=1.5)
+
+B. xbox_vr_controls.py (pin slot + throttle offline checks)
+
+Update __init__ and update:
+
+    def __init__(self, stick_deadzone=0.20, trigger_deadzone=0.12, controller_id=None):
+        self.stick_dz = stick_deadzone
+        self.trigger_dz = trigger_deadzone
+        self._fixed_slot = None if controller_id is None else int(controller_id)
+        ...
+        self._slot = 0 if self._fixed_slot is None else self._fixed_slot
+        self._last_scan = 0.0
+
+In update():
+
+        if self._fixed_slot is not None and not self.connected:
+            now = time.perf_counter()
+            if (now - self._last_scan) < 0.5:
+                return
+            self._last_scan = now
+
+        state = _XINPUT_STATE()
+        res = self._xinput.XInputGetState(self._slot, ctypes.byref(state))
+
+        if res != 0 and self._fixed_slot is None:
+            now = time.perf_counter()
+            if now - self._last_scan > 0.5:
+                self._last_scan = now
+                for idx in range(4):
+                    if self._xinput.XInputGetState(idx, ctypes.byref(state)) == 0:
+                        self._slot = idx
+                        res = 0
+                        break
+
+(Throttling offline polls when pinned avoids the Windows XInput enumeration
+stall every frame when the controller is turned off.)
+
+C. spatial_rig.py (pass xbox_slot, add zoom & aura state)
+
+1.  Update VirtualScreenRig.__init__:
+
+    def __init__(
+        self,
+        backend_kind="vr",
+        enable_xbox=True,
+        curve_angle_deg=0.0,
+        xbox_slot=None,
+        audio_sync=None,
+        audio_sync_enabled=False,
+    ):
+        self.backend_kind = backend_kind
+        self.pad = XboxController(controller_id=xbox_slot)
+        self.enable_xbox = bool(enable_xbox)
+        ...
+        self.audio_sync = audio_sync
+        self.audio_sync_enabled = bool(audio_sync_enabled)
+        self.audio_zoom_strength = 0.035      # Max +3.5% scale pulse on kick
+        self.audio_aura_width_m = 0.38        # Outer glow thickness in meters
+        self.audio_aura_base = 0.0            # Resting glow when silent (0 = black void)
+        self.audio_aura_intensity = 1.15      # Flash brightness multiplier
+        self.audio_aura_falloff = 2.2         # Higher = tighter rim glow
+        self.audio_aura_ambilight = 0.45      # 0 = pure band colors, 1 = blurred screen edge
+        self.audio_aura_bass = (0.15, 0.55, 1.00)
+        self.audio_aura_snare = (0.70, 0.30, 1.00)
+        self.audio_aura_hihat = (0.20, 0.95, 1.00)
+
+(Also update the dummy fallback XboxController.__init__(self,
+controller_id=None): pass.)
+
+2.  Add a toggle hotkey in handle_keydown (B is currently unused on keyboard):
+
+        elif key == pygame.K_b:
+            self.audio_sync_enabled = not self.audio_sync_enabled
+            print(f"Audio Sync Aura/Zoom: {'ON' if self.audio_sync_enabled else 'OFF'}")
+
+3.  In compute_render_state(self, dt, hmd_mat, has_valid_hmd), compute and
+    return the audio fields:
+
+        screen_scale = 1.0
+        aura_intensity = 0.0
+        aura_color = self.audio_aura_bass
+
+        if self.audio_sync_enabled and self.audio_sync is not None:
+            kick, snare, hihat = self.audio_sync.sample(dt)
+            screen_scale = 1.0 + self.audio_zoom_strength * kick
+
+            pulse = min(1.0, kick * 0.90 + snare * 0.55 + hihat * 0.40)
+            aura_intensity = self.audio_aura_base + pulse * self.audio_aura_intensity
+
+            w_snare = snare * 0.75
+            w_hihat = hihat * 0.55
+            w_sum = kick + w_snare + w_hihat
+            if w_sum > 1e-4:
+                aura_color = (
+                    (self.audio_aura_bass[0] * kick + self.audio_aura_snare[0] * w_snare + self.audio_aura_hihat[0] * w_hihat) / w_sum,
+                    (self.audio_aura_bass[1] * kick + self.audio_aura_snare[1] * w_snare + self.audio_aura_hihat[1] * w_hihat) / w_sum,
+                    (self.audio_aura_bass[2] * kick + self.audio_aura_snare[2] * w_snare + self.audio_aura_hihat[2] * w_hihat) / w_sum,
+                )
+        elif self.audio_sync is not None:
+            self.audio_sync.reset_smooth()
+
+        return {
+            "inv_screen_bytes": inv_screen_bytes,
+            "faux_parallax": (lean_x + turn_x + holo_faux_x, lean_y + turn_y + holo_faux_y),
+            "z_scale": z_scale,
+            "depth_eff": self.depth_strength * relief_mult,
+            "screen_scale": screen_scale,
+            "aura_color": aura_color,
+            "aura_intensity": aura_intensity,
+        }
+
+D. stereo_modes.py (outer glow shader for both flat & curved screens)
+
+1.  Add _SCREEN_AURA_GLSL right after _SCREEN_INTERSECT_GLSL:
+
+_SCREEN_AURA_GLSL = """
+uniform vec3 u_aura_color;
+uniform float u_aura_intensity;
+uniform float u_aura_width;
+uniform float u_aura_falloff;
+uniform float u_aura_ambilight;
+
+vec3 eval_screen_aura(
+    vec3 bg,
+    sampler2D tex_screen,
+    vec3 scr_ro,
+    vec3 scr_rd,
+    vec2 half_size
+) {
+    if (u_aura_intensity <= 0.001 || u_aura_width <= 0.001) {
+        return bg;
+    }
+
+    float edge_dist = 0.0;
+    vec2 raw_uv = vec2(0.5);
+
+    if (u_curve_rad < 0.004) {
+        if (scr_rd.z >= -1e-5) return bg;
+        float t = -scr_ro.z / scr_rd.z;
+        if (t <= 0.0) return bg;
+        vec3 hit = scr_ro + scr_rd * t;
+        float dx = max(0.0, abs(hit.x) - half_size.x);
+        float dy = max(0.0, abs(hit.y) - half_size.y);
+        edge_dist = length(vec2(dx, dy));
+        raw_uv = vec2(
+            (hit.x / half_size.x) * 0.5 + 0.5,
+            0.5 - (hit.y / half_size.y) * 0.5
+        );
+    } else {
+        float R = (2.0 * half_size.x) / u_curve_rad;
+        float oz = scr_ro.z - R;
+        float a = scr_rd.x * scr_rd.x + scr_rd.z * scr_rd.z;
+        if (a < 1e-8) return bg;
+        float b = scr_ro.x * scr_rd.x + oz * scr_rd.z;
+        float c = scr_ro.x * scr_ro.x + oz * oz - R * R;
+        float disc = b * b - a * c;
+        if (disc < 0.0) return bg;
+
+        float s = sqrt(disc);
+        float t = (b <= 0.0) ? ((-b + s) / a) : (-c / (b + s));
+        if (t <= 0.0) return bg;
+
+        vec3 hit = scr_ro + scr_rd * t;
+        float phi = atan(hit.x, R - hit.z);
+        float cp = cos(phi);
+        float sp = sin(phi);
+        float d_n = -scr_rd.x * sp + scr_rd.z * cp;
+        if (d_n >= -1e-5) return bg;
+
+        float dx = max(0.0, (abs(phi) - 0.5 * u_curve_rad) * R);
+        float dy = max(0.0, abs(hit.y) - half_size.y);
+        edge_dist = length(vec2(dx, dy));
+        raw_uv = vec2(
+            (phi / u_curve_rad) + 0.5,
+            0.5 - (hit.y / half_size.y) * 0.5
+        );
+    }
+
+    if (edge_dist >= u_aura_width) return bg;
+
+    float norm_d = clamp(edge_dist / max(u_aura_width, 0.001), 0.0, 1.0);
+    float glow = pow(max(1.0 - norm_d, 1e-4), max(u_aura_falloff, 0.2))
+               * (1.0 - smoothstep(0.85, 1.0, norm_d));
+
+    vec3 edge_col = textureLod(tex_screen, clamp(raw_uv, 0.004, 0.996), 5.0).rgb;
+    vec3 aura_rgb = mix(u_aura_color, edge_col * 1.35 + u_aura_color * 0.45, u_aura_ambilight);
+    return clamp(bg + aura_rgb * (u_aura_intensity * glow), 0.0, 1.0);
+}
+"""
+
+2.  In both DepthVRShader and DepthAnaglyphShader:
+      - Append _SCREEN_AURA_GLSL right after _SCREEN_INTERSECT_GLSL in
+        fragment_shader.
+      - Add the else branch right after if (intersect_virtual_screen(...)):
+        } else {
+            color = eval_screen_aura(color, tex_screen, scr_ro, scr_rd, u_screen_half_size);
+        }
+      - In both render(...) methods, scale half_w/half_h and push the aura
+        uniforms:
+        scale = float(state.get("screen_scale", 1.0))
+        half_w = rig.screen_width * scale * 0.5
+        half_h = (rig.screen_width * scale / aspect) * 0.5
+        _set_uniform(self.prog, "u_screen_half_size", (half_w, half_h))
+        ...
+        _set_uniform(self.prog, "u_aura_color", tuple(float(v) for v in state.get("aura_color", (0.15, 0.55, 1.0))))
+        _set_uniform(self.prog, "u_aura_intensity", float(state.get("aura_intensity", 0.0)))
+        _set_uniform(self.prog, "u_aura_width", float(getattr(rig, "audio_aura_width_m", 0.38)))
+        _set_uniform(self.prog, "u_aura_falloff", float(getattr(rig, "audio_aura_falloff", 2.2)))
+        _set_uniform(self.prog, "u_aura_ambilight", float(getattr(rig, "audio_aura_ambilight", 0.45)))
+
+(Because the aura is evaluated per-eye against the screen plane/cylinder, it
+automatically sits at the exact screen depth in VR and in Desktop Anaglyph 3D
+without binocular rivalry.)
+
+E. main.py (CLI wiring & shutdown)
+
+Add CLI flags:
+
+    parser.add_argument("--xbox-slot", type=int, choices=[0, 1, 2, 3], default=None,
+                        help="Pin VR controls to a specific XInput controller slot (e.g. 1)")
+    parser.add_argument("--audio-sync", action="store_true",
+                        help="Enable SSE beat zoom + outer glow aura from mini audio player")
+    parser.add_argument("--audio-host", default="127.0.0.1")
+    parser.add_argument("--audio-port", type=int, default=8765)
+    parser.add_argument("--aura-zoom", type=float, default=0.035)
+    parser.add_argument("--aura-width", type=float, default=0.38)
+    parser.add_argument("--aura-intensity", type=float, default=1.15)
+    parser.add_argument("--aura-falloff", type=float, default=2.2)
+    parser.add_argument("--aura-ambilight", type=float, default=0.45)
+    parser.add_argument("--aura-base", type=float, default=0.0)
+
+Create AudioSyncClient, pass it to VirtualScreenRig, and stop it in finally::
+
+    from audio_sync import AudioSyncClient
+    audio_sync = AudioSyncClient(host=args.audio_host, port=args.audio_port)
+
+    rig = VirtualScreenRig(
+        enable_xbox=not args.no_xbox,
+        curve_angle_deg=args.curve_deg,
+        xbox_slot=args.xbox_slot,
+        audio_sync=audio_sync,
+        audio_sync_enabled=args.audio_sync,
+    )
+    rig.audio_zoom_strength = max(0.0, float(args.aura_zoom))
+    rig.audio_aura_width_m = max(0.0, float(args.aura_width))
+    rig.audio_aura_intensity = max(0.0, float(args.aura_intensity))
+    rig.audio_aura_falloff = max(0.2, float(args.aura_falloff))
+    rig.audio_aura_ambilight = max(0.0, min(1.0, float(args.aura_ambilight)))
+    rig.audio_aura_base = max(0.0, float(args.aura_base))
+
+In finally::
+
+        audio_sync.stop()
+
+And add print(" [B] Toggle Audio-Reactive Beat Zoom & Outer Aura") in
+_print_controls.
+
+F. v5_32-bit_pygame_mini_audio_player.py (optional: keep held controller quiet)
+
+Near xbox_rumble_2:
+
+ENABLE_XBOX_2 = False
+xbox_rumble_1 = haptics_manager.XboxControllerRumble(controller_id=0)
+xbox_rumble_2 = haptics_manager.XboxControllerRumble(controller_id=1) if ENABLE_XBOX_2 else None
+
+And in both playback loops:
+
+xbox_2_connected = xbox_rumble_2 is not None and xbox_rumble_2.is_connected()
+
+plus guard the two shutdown lines with if xbox_rumble_2 is not None:
+xbox_rumble_2.stop().
+
+You can then run the VR app with:
+
+python main.py --xbox-slot 1 --audio-sync --aura-width 0.45 --aura-intensity 1.3 --aura-zoom 0.03
+
+and toggle it on/off at any time with [B]. Note that if the audio player isn't
+running yet or gets restarted mid-session, AudioSyncClient silently reconnects
+every second without stalling the VR loop.
+
+
+pip install PyAudioWPatch
+
+
+Default system audio sync (exact HTML gated timing, current VR zoom/aura intensity):
+python main.py --system-audio
+
+Closest match to your HTML test_2 preset (zoomAmount: 0.06, flashGain: 1.70):
+python main.py --system-audio --aura-zoom 0.06 --aura-intensity 1.70
+
+If YouTube / quieter browser audio feels slow to kick in:
+Because the rolling peak tracker starts at (0.60, 0.50, 0.45) and decays slowly (exp(-dt * 0.02), ~35 s half-life), a video whose peaks sit around 0.40 takes ~15–20 seconds before crossing 0.96. Passing --audio-peak-init 0.35 (or easing --audio-gate 0.85) makes quieter content react right away without making loud tracks noisy.
+
+SteamVR headset vs. desktop speakers:
+SteamVR often switches Windows' default playback device on launch. If you want to pin a specific output endpoint, run:
+python main.py --audio-list-devices
+python main.py --system-audio --audio-device "Headphones"
+
+FILM/TV:
+python main.py --system-audio --audio-gain 0.90 --aura-intensity 0.90 --audio-gate 0.95 --aura-zoom 0.001
