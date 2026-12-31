@@ -38,6 +38,7 @@ def _print_controls(backend_kind):
     print("  [F1] / [Pad A]  Recenter Virtual Screen")
     print("  [R] / [START]   Reset Screen Pose & Convergence (Keeps Startup Curve)")
     print("  [C]             Toggle Cursor | [+/-] / [LB/RB] Width | [ESC] Quit")
+    print("  [B] Toggle Audio-Reactive Beat Zoom & Outer Aura")
 
 
 def create_backend(
@@ -115,7 +116,50 @@ def main():
     parser.add_argument("--no-preload-depth", action="store_true", help="Delay loading Depth Anything V2")
     parser.add_argument("--no-gpu-capture", action="store_true", help="Force CPU capture path (debug/compare)")
     parser.add_argument("--no-gl-interop", action="store_true", help="Force CPU GL uploads (debug/compare)")
+
+    parser.add_argument("--xbox-slot", type=int, choices=[0, 1, 2, 3], default=None,
+                        help="Pin VR controls to a specific XInput controller slot (e.g. 1)")
+    parser.add_argument("--audio-sync", action="store_true",
+                        help="Enable SSE beat zoom + outer glow aura from mini audio player")
+    parser.add_argument("--audio-host", default="127.0.0.1")
+    parser.add_argument("--audio-port", type=int, default=8765)
+    parser.add_argument("--aura-zoom", type=float, default=0.035)
+    parser.add_argument("--aura-width", type=float, default=0.38)
+    parser.add_argument("--aura-intensity", type=float, default=1.15)
+    parser.add_argument("--aura-falloff", type=float, default=2.2)
+    parser.add_argument("--aura-ambilight", type=float, default=0.45)
+    parser.add_argument("--aura-base", type=float, default=0.0)
+
+
+    parser.add_argument("--system-audio", action="store_true",
+                        help="Enable WASAPI loopback system audio sync (HTML-style gated detector)")
+    parser.add_argument("--audio-device", default=None,
+                        help="Loopback device index or name substring for --system-audio")
+    parser.add_argument("--audio-list-devices", action="store_true",
+                        help="List available WASAPI loopback devices and exit")
+    parser.add_argument("--audio-gate", type=float, default=0.96,
+                        help="Gated transient threshold for --system-audio (HTML default: 0.96)")
+    parser.add_argument("--audio-sens", type=float, default=3.00,
+                        help="Sensitivity for --system-audio (HTML test_2 default: 3.00)")
+    parser.add_argument("--audio-analysis-fps", type=float, default=72.0,
+                        help="FFT/detector hop rate in Hz for --system-audio (HTML default: 72)")
+    parser.add_argument("--audio-peak-init", type=float, default=None,
+                        help="Initial peak floor override (e.g. 0.35 for quieter YouTube videos)")
+    parser.add_argument("--audio-gain", type=float, default=1.0,
+                        help="Manual pre-FFT gain multiplier for --system-audio")
+    parser.add_argument("--audio-max-gain", type=float, default=64.0,
+                        help="Max automatic gain (AGC) boost for quiet endpoints like PSVR2")
+    parser.add_argument("--audio-no-agc", action="store_true",
+                        help="Disable pre-FFT auto-gain (use raw levels + --audio-gain only)")
+    parser.add_argument("--audio-debug", action="store_true",
+                        help="Print live WASAPI level, gain, band ratios, and hit counts")
+
     args = parser.parse_args()
+
+    if args.audio_list_devices:
+        from audio_sync import list_wasapi_loopback_devices
+        list_wasapi_loopback_devices()
+        sys.exit(0)
 
     enable_per_monitor_dpi()
     monitor_rect = get_monitor_rect(args.monitor)
@@ -145,7 +189,38 @@ def main():
     )
     capturer.ready_event.wait(timeout=2.0)
 
-    rig = VirtualScreenRig(enable_xbox=not args.no_xbox, curve_angle_deg=args.curve_deg)
+    if args.system_audio:
+        from audio_sync import SystemAudioSyncClient
+        audio_sync = SystemAudioSyncClient(
+            device=args.audio_device,
+            gate_threshold=args.audio_gate,
+            sensitivity=args.audio_sens,
+            analysis_fps=args.audio_analysis_fps,
+            peak_init=args.audio_peak_init,
+            input_gain=args.audio_gain,
+            agc_enabled=not args.audio_no_agc,
+            max_gain=args.audio_max_gain,
+            debug=args.audio_debug,
+        )
+    else:
+        from audio_sync import AudioSyncClient
+        audio_sync = AudioSyncClient(host=args.audio_host, port=args.audio_port)
+
+    rig = VirtualScreenRig(
+        enable_xbox=not args.no_xbox,
+        curve_angle_deg=args.curve_deg,
+        xbox_slot=args.xbox_slot,
+        audio_sync=audio_sync,
+        audio_sync_enabled=bool(args.audio_sync or args.system_audio),
+    )
+
+    rig.audio_zoom_strength = max(0.0, float(args.aura_zoom))
+    rig.audio_aura_width_m = max(0.0, float(args.aura_width))
+    rig.audio_aura_intensity = max(0.0, float(args.aura_intensity))
+    rig.audio_aura_falloff = max(0.2, float(args.aura_falloff))
+    rig.audio_aura_ambilight = max(0.0, min(1.0, float(args.aura_ambilight)))
+    rig.audio_aura_base = max(0.0, float(args.aura_base))
+
     rig.depth_preset_idx = preset_idx
     rig.depth_slice_mode = args.depth_slice
     rig.seat_lock = bool(args.seat_lock)
@@ -164,6 +239,7 @@ def main():
         print(f"Failed to initialize backend '{args.backend}': {e}")
         depth_worker.stop()
         capturer.stop()
+        audio_sync.stop()
         sys.exit(1)
 
     _print_controls(rig.backend_kind)
@@ -216,6 +292,7 @@ def main():
         depth_worker.stop()
         capturer.stop()
         backend.shutdown()
+        audio_sync.stop()
 
 
 if __name__ == "__main__":

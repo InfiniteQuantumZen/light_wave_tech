@@ -13,6 +13,7 @@ except ImportError:
         _buttons = 0
         _prev_buttons = 0
         rx = ry = lx = ly = lt = rt = 0.0
+        def __init__(self, controller_id=None): pass
         def update(self): pass
         def pressed(self, _name): return False
         def held(self, _name): return False
@@ -132,9 +133,9 @@ def _safe_pressed(pad, name):
 # VIRTUAL SCREEN RIG (SHARED BY VR & ANAGLYPH)
 # ==========================================
 class VirtualScreenRig:
-    def __init__(self, backend_kind="vr", enable_xbox=True, curve_angle_deg=0.0):
+    def __init__(self, backend_kind="vr", enable_xbox=True, curve_angle_deg=0.0, xbox_slot=None, audio_sync=None, audio_sync_enabled=False):
         self.backend_kind = backend_kind
-        self.pad = XboxController()
+        self.pad = XboxController(controller_id=xbox_slot)
         self.enable_xbox = bool(enable_xbox)
 
         self.enable_hmd_faux_parallax = ENABLE_HMD_FAUX_PARALLAX
@@ -150,6 +151,7 @@ class VirtualScreenRig:
         self.screen_height_offset = 0.0
         self.screen_side_offset = 0.0
         self.screen_pitch = 0.0
+        self.screen_yaw_offset = 0.0
 
         self.screen_anchor = np.array([0.0, SCREEN_HEIGHT_OFFSET_M, 0.0], dtype=np.float32)
         self.screen_fwd_xz = np.array([0.0, 0.0, -1.0], dtype=np.float32)
@@ -175,6 +177,18 @@ class VirtualScreenRig:
         self.mirror_mode_idx = 1  # VR Mirror: 0="2D", 1="Anaglyph", 2="Off"
         self.show_cursor = True
         self.scroll_comp_enabled = True
+
+        self.audio_sync = audio_sync
+        self.audio_sync_enabled = bool(audio_sync_enabled)
+        self.audio_zoom_strength = 0.035      # Max +3.5% scale pulse on kick
+        self.audio_aura_width_m = 0.38        # Outer glow thickness in meters
+        self.audio_aura_base = 0.0            # Resting glow when silent (0 = black void)
+        self.audio_aura_intensity = 1.15      # Flash brightness multiplier
+        self.audio_aura_falloff = 2.2         # Higher = tighter rim glow
+        self.audio_aura_ambilight = 0.45      # 0 = pure band colors, 1 = blurred screen edge
+        self.audio_aura_bass = (0.15, 0.55, 1.00)
+        self.audio_aura_snare = (0.70, 0.30, 1.00)
+        self.audio_aura_hihat = (0.20, 0.95, 1.00)
 
     def set_xbox_enabled(self, enabled):
         self.enable_xbox = bool(enabled)
@@ -203,6 +217,7 @@ class VirtualScreenRig:
         self.screen_height_offset = 0.0
         self.screen_side_offset = 0.0
         self.screen_pitch = 0.0
+        self.screen_yaw_offset = 0.0
         self.curve_angle_deg = self.default_curve_angle_deg
         self.holo_enabled = False
         self.convergence = DEFAULT_CONVERGENCE
@@ -309,6 +324,10 @@ class VirtualScreenRig:
         elif key == pygame.K_l:
             self.enable_hmd_tracking = not self.enable_hmd_tracking
             return "toggle_hmd_lock"
+
+        elif key == pygame.K_b:
+            self.audio_sync_enabled = not self.audio_sync_enabled
+            print(f"Audio Sync Aura/Zoom: {'ON' if self.audio_sync_enabled else 'OFF'}")
         return None
 
     def update_xbox(self, dt, hmd_mat, has_valid_hmd):
@@ -336,10 +355,17 @@ class VirtualScreenRig:
 
         if self.pad.ry != 0.0:
             self.screen_pitch = float(np.clip(self.screen_pitch + self.pad.ry * 1.4 * dt, -np.pi * 0.5, np.pi * 0.5))
+        if self.pad.rx != 0.0:
+            self.screen_yaw_offset = float(np.clip(self.screen_yaw_offset + self.pad.rx * 1.4 * dt, -np.pi * 0.5, np.pi * 0.5))
+
+        # IF NEED BE TRY THIS VERSION/DIRECTION
+        #    self.screen_yaw_offset = float(np.clip(self.screen_yaw_offset - self.pad.rx * 1.4 * dt, -np.pi * 0.5, np.pi * 0.5))
+
         if self.pad.ly != 0.0:
             self.screen_height_offset = float(np.clip(self.screen_height_offset + self.pad.ly * 1.2 * dt, -2.0, 2.0))
         if self.pad.lx != 0.0:
             self.screen_side_offset = float(np.clip(self.screen_side_offset + self.pad.lx * 1.2 * dt, -2.5, 2.5))
+
         if self.pad.lt != 0.0 or self.pad.rt != 0.0:
             self.screen_dist = float(np.clip(self.screen_dist + (self.pad.rt - self.pad.lt) * 1.5 * dt, 0.0, 8.0))
         if self.pad.held("LB"):
@@ -395,7 +421,9 @@ class VirtualScreenRig:
 
         eff_center_xyz = center_xyz + holo_offset
         inv_screen_mat, inv_screen_bytes = make_screen_inv_matrix(
-            eff_center_xyz, self.screen_yaw + holo_yaw, self.screen_pitch + holo_pitch
+            eff_center_xyz,
+            self.screen_yaw + self.screen_yaw_offset + holo_yaw,
+            self.screen_pitch + holo_pitch,
         )
 
         if self.enable_hmd_faux_parallax:
@@ -443,9 +471,37 @@ class VirtualScreenRig:
             z_scale = 1.0
             relief_mult = 1.0
 
+        # --- audio sync ---
+        screen_scale = 1.0
+        aura_intensity = 0.0
+        aura_color = self.audio_aura_bass
+
+        if self.audio_sync_enabled and self.audio_sync is not None:
+            kick, snare, hihat = self.audio_sync.sample(dt)
+            screen_scale = 1.0 + self.audio_zoom_strength * kick
+
+            pulse = min(1.0, kick * 0.90 + snare * 0.55 + hihat * 0.40)
+            aura_intensity = self.audio_aura_base + pulse * self.audio_aura_intensity
+
+            w_snare = snare * 0.75
+            w_hihat = hihat * 0.55
+            w_sum = kick + w_snare + w_hihat
+            if w_sum > 1e-4:
+                aura_color = (
+                    (self.audio_aura_bass[0] * kick + self.audio_aura_snare[0] * w_snare + self.audio_aura_hihat[0] * w_hihat) / w_sum,
+                    (self.audio_aura_bass[1] * kick + self.audio_aura_snare[1] * w_snare + self.audio_aura_hihat[1] * w_hihat) / w_sum,
+                    (self.audio_aura_bass[2] * kick + self.audio_aura_snare[2] * w_snare + self.audio_aura_hihat[2] * w_hihat) / w_sum,
+                )
+        elif self.audio_sync is not None:
+            self.audio_sync.reset_smooth()
+        # ------------------
+
         return {
             "inv_screen_bytes": inv_screen_bytes,
             "faux_parallax": (lean_x + turn_x + holo_faux_x, lean_y + turn_y + holo_faux_y),
             "z_scale": z_scale,
             "depth_eff": self.depth_strength * relief_mult,
+            "screen_scale": screen_scale,
+            "aura_color": aura_color,
+            "aura_intensity": aura_intensity,
         }

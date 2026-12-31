@@ -39,9 +39,10 @@ class XboxController:
         "Y": 0x8000,
     }
 
-    def __init__(self, stick_deadzone=0.20, trigger_deadzone=0.12):
+    def __init__(self, stick_deadzone=0.20, trigger_deadzone=0.12, controller_id=None):
         self.stick_dz = stick_deadzone
         self.trigger_dz = trigger_deadzone
+        self._fixed_slot = None if controller_id is None else int(controller_id)
         self._xinput = None
         for dll in ("xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"):
             try:
@@ -53,7 +54,7 @@ class XboxController:
             except OSError:
                 continue
 
-        self._slot = 0
+        self._slot = 0 if self._fixed_slot is None else self._fixed_slot
         self._last_scan = 0.0
         self.connected = False
         self._buttons = 0
@@ -80,10 +81,16 @@ class XboxController:
         if self._xinput is None:
             return
 
+        if self._fixed_slot is not None and not self.connected:
+            now = time.perf_counter()
+            if (now - self._last_scan) < 0.5:
+                return
+            self._last_scan = now
+
         state = _XINPUT_STATE()
         res = self._xinput.XInputGetState(self._slot, ctypes.byref(state))
 
-        if res != 0:
+        if res != 0 and self._fixed_slot is None:
             now = time.perf_counter()
             if now - self._last_scan > 0.5:
                 self._last_scan = now

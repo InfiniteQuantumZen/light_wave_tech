@@ -214,6 +214,81 @@ bool intersect_virtual_screen(
 }
 """
 
+_SCREEN_AURA_GLSL = """
+uniform vec3 u_aura_color;
+uniform float u_aura_intensity;
+uniform float u_aura_width;
+uniform float u_aura_falloff;
+uniform float u_aura_ambilight;
+
+vec3 eval_screen_aura(
+    vec3 bg,
+    sampler2D tex_screen,
+    vec3 scr_ro,
+    vec3 scr_rd,
+    vec2 half_size
+) {
+    if (u_aura_intensity <= 0.001 || u_aura_width <= 0.001) {
+        return bg;
+    }
+
+    float edge_dist = 0.0;
+    vec2 raw_uv = vec2(0.5);
+
+    if (u_curve_rad < 0.004) {
+        if (scr_rd.z >= -1e-5) return bg;
+        float t = -scr_ro.z / scr_rd.z;
+        if (t <= 0.0) return bg;
+        vec3 hit = scr_ro + scr_rd * t;
+        float dx = max(0.0, abs(hit.x) - half_size.x);
+        float dy = max(0.0, abs(hit.y) - half_size.y);
+        edge_dist = length(vec2(dx, dy));
+        raw_uv = vec2(
+            (hit.x / half_size.x) * 0.5 + 0.5,
+            0.5 - (hit.y / half_size.y) * 0.5
+        );
+    } else {
+        float R = (2.0 * half_size.x) / u_curve_rad;
+        float oz = scr_ro.z - R;
+        float a = scr_rd.x * scr_rd.x + scr_rd.z * scr_rd.z;
+        if (a < 1e-8) return bg;
+        float b = scr_ro.x * scr_rd.x + oz * scr_rd.z;
+        float c = scr_ro.x * scr_ro.x + oz * oz - R * R;
+        float disc = b * b - a * c;
+        if (disc < 0.0) return bg;
+
+        float s = sqrt(disc);
+        float t = (b <= 0.0) ? ((-b + s) / a) : (-c / (b + s));
+        if (t <= 0.0) return bg;
+
+        vec3 hit = scr_ro + scr_rd * t;
+        float phi = atan(hit.x, R - hit.z);
+        float cp = cos(phi);
+        float sp = sin(phi);
+        float d_n = -scr_rd.x * sp + scr_rd.z * cp;
+        if (d_n >= -1e-5) return bg;
+
+        float dx = max(0.0, (abs(phi) - 0.5 * u_curve_rad) * R);
+        float dy = max(0.0, abs(hit.y) - half_size.y);
+        edge_dist = length(vec2(dx, dy));
+        raw_uv = vec2(
+            (phi / u_curve_rad) + 0.5,
+            0.5 - (hit.y / half_size.y) * 0.5
+        );
+    }
+
+    if (edge_dist >= u_aura_width) return bg;
+
+    float norm_d = clamp(edge_dist / max(u_aura_width, 0.001), 0.0, 1.0);
+    float glow = pow(max(1.0 - norm_d, 1e-4), max(u_aura_falloff, 0.2))
+               * (1.0 - smoothstep(0.85, 1.0, norm_d));
+
+    vec3 edge_col = textureLod(tex_screen, clamp(raw_uv, 0.004, 0.996), 5.0).rgb;
+    vec3 aura_rgb = mix(u_aura_color, edge_col * 1.35 + u_aura_color * 0.45, u_aura_ambilight);
+    return clamp(bg + aura_rgb * (u_aura_intensity * glow), 0.0, 1.0);
+}
+"""
+
 
 # ==========================================
 # 1-PASS JOINT BILATERAL UPSAMPLER (RGB-GUIDED + SCROLL-ALIGNED)
@@ -322,7 +397,7 @@ class DepthVRShader:
             uniform sampler2D tex_screen;
             uniform sampler2D tex_depth;
             out vec4 f_color;
-            """ + _DEPTH_MAP_GLSL + _CURSOR_GLSL + _SCREEN_INTERSECT_GLSL + """
+            """ + _DEPTH_MAP_GLSL + _CURSOR_GLSL + _SCREEN_INTERSECT_GLSL + _SCREEN_AURA_GLSL + """
 
             void main() {
                 vec2 ndc = (gl_FragCoord.xy / u_resolution) * 2.0 - 1.0;
@@ -362,6 +437,8 @@ class DepthVRShader:
                         vec2 cursor_plane_uv = base_uv + ray_slope * cursor_z;
                         color = draw_cursor(color, cursor_plane_uv, u_cursor_uv, u_screen_res);
                     }
+                } else {
+                    color = eval_screen_aura(color, tex_screen, scr_ro, scr_rd, u_screen_half_size);
                 }
 
                 f_color = vec4(color, 1.0);
@@ -390,8 +467,9 @@ class DepthVRShader:
 
         tex_w, tex_h = screen_res
         aspect = tex_w / float(tex_h)
-        half_w = rig.screen_width * 0.5
-        half_h = (rig.screen_width / aspect) * 0.5
+        scale = float(state.get("screen_scale", 1.0))
+        half_w = rig.screen_width * scale * 0.5
+        half_h = (rig.screen_width * scale / aspect) * 0.5
         _set_uniform(self.prog, "u_screen_half_size", (half_w, half_h))
         _set_uniform(self.prog, "u_screen_res", (float(tex_w), float(tex_h)))
         _set_uniform(self.prog, "u_cursor_uv", cursor_uv)
@@ -407,6 +485,13 @@ class DepthVRShader:
         _set_uniform(self.prog, "u_scroll_dy_uv", float(scroll_dy_uv))
         _set_uniform(self.prog, "u_feed_bounds", tuple(float(v) for v in feed_bounds))
         _set_uniform(self.prog, "u_curve_rad", float(np.radians(getattr(rig, "curve_angle_deg", 0.0))))
+
+        # --- audio sync ---
+        _set_uniform(self.prog, "u_aura_color", tuple(float(v) for v in state.get("aura_color", (0.15, 0.55, 1.0))))
+        _set_uniform(self.prog, "u_aura_intensity", float(state.get("aura_intensity", 0.0)))
+        _set_uniform(self.prog, "u_aura_width", float(getattr(rig, "audio_aura_width_m", 0.38)))
+        _set_uniform(self.prog, "u_aura_falloff", float(getattr(rig, "audio_aura_falloff", 2.2)))
+        _set_uniform(self.prog, "u_aura_ambilight", float(getattr(rig, "audio_aura_ambilight", 0.45)))
 
         self.vao.render(moderngl.TRIANGLE_STRIP)
 
@@ -476,7 +561,7 @@ class DepthAnaglyphShader:
             uniform sampler2D tex_screen;
             uniform sampler2D tex_depth;
             out vec4 f_color;
-            """ + _DEPTH_MAP_GLSL + _DUBOIS_GLSL + _CURSOR_GLSL + _SCREEN_INTERSECT_GLSL + """
+            """ + _DEPTH_MAP_GLSL + _DUBOIS_GLSL + _CURSOR_GLSL + _SCREEN_INTERSECT_GLSL + _SCREEN_AURA_GLSL + """
 
             vec3 trace_eye(int eye_idx, vec3 eye_pos, vec3 local_rd, bool apply_stereo) {
                 vec3 world_ro = (u_hmd_pose * vec4(eye_pos, 1.0)).xyz;
@@ -504,7 +589,10 @@ class DepthAnaglyphShader:
                         vec2 cursor_plane_uv = conv_uv + uv_slope * cursor_z;
                         color = draw_cursor(color, cursor_plane_uv, u_cursor_uv, u_screen_res);
                     }
+                } else {
+                    color = eval_screen_aura(color, tex_screen, scr_ro, scr_rd, u_screen_half_size);
                 }
+
                 return color;
             }
 
@@ -548,8 +636,9 @@ class DepthAnaglyphShader:
 
         tex_w, tex_h = screen_res
         aspect = tex_w / float(tex_h)
-        half_w = rig.screen_width * 0.5
-        half_h = (rig.screen_width / aspect) * 0.5
+        scale = float(state.get("screen_scale", 1.0))
+        half_w = rig.screen_width * scale * 0.5
+        half_h = (rig.screen_width * scale / aspect) * 0.5
         _set_uniform(self.prog, "u_screen_half_size", (half_w, half_h))
         _set_uniform(self.prog, "u_screen_res", (float(tex_w), float(tex_h)))
         _set_uniform(self.prog, "u_cursor_uv", cursor_uv)
@@ -564,5 +653,12 @@ class DepthAnaglyphShader:
         _set_uniform(self.prog, "u_scroll_dy_uv", float(scroll_dy_uv))
         _set_uniform(self.prog, "u_feed_bounds", tuple(float(v) for v in feed_bounds))
         _set_uniform(self.prog, "u_curve_rad", float(np.radians(getattr(rig, "curve_angle_deg", 0.0))))
+
+        # --- audio sync ---
+        _set_uniform(self.prog, "u_aura_color", tuple(float(v) for v in state.get("aura_color", (0.15, 0.55, 1.0))))
+        _set_uniform(self.prog, "u_aura_intensity", float(state.get("aura_intensity", 0.0)))
+        _set_uniform(self.prog, "u_aura_width", float(getattr(rig, "audio_aura_width_m", 0.38)))
+        _set_uniform(self.prog, "u_aura_falloff", float(getattr(rig, "audio_aura_falloff", 2.2)))
+        _set_uniform(self.prog, "u_aura_ambilight", float(getattr(rig, "audio_aura_ambilight", 0.45)))
 
         self.vao.render(moderngl.TRIANGLE_STRIP)
