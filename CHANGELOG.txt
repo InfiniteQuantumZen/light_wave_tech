@@ -12,6 +12,24 @@ the whole (everything put out there publicly).
 NOTE ABOUT CODING: All development is done with windows notepad nothing else is needed. 
 _____________________________________________________________________________________________________________________
 
+∎ 2027-01-01:
+- Made several changes and alterations to the following files 
+  - /Virtual_Reality/xbox_vr_controls.py
+  - /Virtual_Reality/stereo_modes.py
+  - /Virtual_Reality/spatial_rig.py
+  - /Virtual_Reality/main.py
+  when implementing audio sync into VR-environment through audio_sync.py which supports the same connection end-point 
+  as its html/javascript cousin via AudioSyncClient; similar functionality implemented to that of its html/javascript 
+  cousin via SystemAudioSyncClient, which takes the system audio as input (WASAPI) and adds audio sync in that way.
+
+  This change also introduces the following scenarios for starting up the VR app:
+  - start_SEAT_LOCK.bat (disabled 6-DOF = seated configuration)
+  - start_NO_XBOX.bat (disables x-box controller)
+  - start_GAMING_NO_XBOX_NO_DASHBOARD.bat (disables x-box controller and SteamVR dashboard for gaming purposes)
+  - start_FILM.bat (self-explanatory)
+  - start_SYSTEM_AUDIO_INTENSE.bat (self-explanatory)
+  - start_SYSTEM_AUDIO_NORMAL.bat (self-explanatory)
+  
 ∎ 2026-12-25:
 - Made several changes and alterations to the following files:
   audio_manager.py | redesigned AudioAnimationProcessor
