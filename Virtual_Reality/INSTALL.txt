@@ -34,7 +34,7 @@ B. Install PyTorch with CUDA (cu128 or cu130)
 C. Install Core Project Dependencies (Phase 0 & Phase 1)
 
 pip install numpy pygame moderngl rapidshot openvr transformers accelerate huggingface_hub
-pip install numpy pygame-ce moderngl rapidshot openvr transformers accelerate huggingface_hub
+pip install numpy pygame-ce moderngl rapidshot openvr transformers accelerate huggingface_hub PyAudioWPatch
 
 
 Note: capture.py prefers rapidshot and gracefully falls back to dxcam if needed.
